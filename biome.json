@@ -128,6 +128,7 @@
         "app/src/lib/form-binding.ts",
         "app/src/lib/format.ts",
         "app/src/lib/frame-focus-guard.ts",
+        "app/src/lib/key-value.ts",
         "app/src/lib/number-draft.ts",
         "app/src/lib/readable-text-color.ts",
         "app/src/lib/roving-focus.ts",
