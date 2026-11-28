@@ -72,7 +72,7 @@ export const RejectsABadNameAndUrl: Story = {
 
     await expect(await dialog.findByText(/^Use lowercase letters, digits, dots/)).toBeVisible();
     await expect(dialog.getByText('Enter an http:// or https:// URL')).toBeVisible();
-    await expect(dialog.getByText('Write each header as Name: value')).toBeVisible();
+    await expect(dialog.getByText('Line 1 has no ":" in it.')).toBeVisible();
     await expect(name).toBeInvalid();
     await expect(url).toBeInvalid();
     await expect(apiRequest).not.toHaveBeenCalledWith(CREATE_ROUTE, expect.anything());

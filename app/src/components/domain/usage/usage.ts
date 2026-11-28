@@ -1,18 +1,5 @@
 import type { TokenUsage } from '@llm-router/shared';
-import { formatCount, formatDate, joinStats } from '@/lib/format';
-
-/** Token counts are shortened to one decimal place: 1.3M, 340.1K. */
-const COMPACT_TOKENS = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-
-/**
- * Shortens a token count for a line with other facts on it.
- *
- * @param count - The number of tokens.
- * @returns The count as `340`, `1.2K`, `1.3M`.
- */
-export function formatTokens(count: number): string {
-  return COMPACT_TOKENS.format(count);
-}
+import { formatCompact, formatCount, formatDate, joinStats } from '@/lib/format';
 
 /**
  * Words request and token counts as one line.
@@ -23,8 +10,8 @@ export function formatTokens(count: number): string {
 export function usageLine(usage: TokenUsage): string {
   return joinStats(
     formatCount(usage.requests, 'request'),
-    `${formatTokens(usage.inputTokens)} in`,
-    `${formatTokens(usage.outputTokens)} out`,
+    `${formatCompact(usage.inputTokens)} in`,
+    `${formatCompact(usage.outputTokens)} out`,
   );
 }
 

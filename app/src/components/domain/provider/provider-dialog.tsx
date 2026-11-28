@@ -1,13 +1,13 @@
 import { httpUrlSchema, type ProviderStatus, providerNameSchema } from '@llm-router/shared';
 import { CheckboxField, InputField, SwitchField, TextareaField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
-import { linesToRecord, malformedLines, recordToLines } from '@/components/domain/provider/key-value';
 import { providerLabel } from '@/components/domain/provider/provider-label';
 import { FormDialogFooter } from '@/components/layouts/form-dialog-footer';
 import { PasswordField } from '@/components/password-field';
 import { Alert } from '@/components/ui/alert';
 import { FormElement } from '@/components/ui/form-element';
 import { unsavedChangesOf, useServerError } from '@/lib/form-dialog';
+import { formatKeyValueLines, parseKeyValueLines } from '@/lib/key-value';
 import { useCreateProvider, useUpdateProvider } from '@/lib/queries';
 import { useSuccessToast } from '@/lib/toast';
 
@@ -41,7 +41,7 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
       baseUrl: provider?.baseUrl ?? '',
       apiKey: '',
       shouldRemoveKey: false,
-      headers: recordToLines(provider?.headers),
+      headers: formatKeyValueLines(provider?.headers ?? {}),
       description: provider?.description ?? '',
       enabled: provider?.enabled ?? true,
     },
@@ -50,7 +50,7 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
       const common = {
         baseUrl: value.baseUrl.trim(),
         enabled: value.enabled,
-        headers: linesToRecord(value.headers),
+        headers: parseKeyValueLines(value.headers).record,
       };
       return submit(async () => {
         if (isEdit) {
@@ -163,8 +163,7 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
             className="font-mono"
             description="Sent with every request to this provider. Stored and shown in plain text, so keep secrets in the API key."
             validators={{
-              onChange: ({ value }) =>
-                malformedLines(value).length === 0 ? undefined : 'Write each header as Name: value',
+              onChange: ({ value }) => parseKeyValueLines(value).errors[0]?.message,
             }}
           />
 
