@@ -11,7 +11,7 @@ const UNKNOWN_VERSION = '0.0.0';
  *
  * @remarks
  * semantic-release bumps that file at release time and the Dockerfile copies it into the runtime image. The path is
- * three levels up from this module in both dev (`server/src/core/version.ts`) and prod (`server/dist/core/version.js`).
+ * three levels up from this module.
  */
 function readVersion(): string {
   try {
