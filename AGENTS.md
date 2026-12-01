@@ -20,13 +20,13 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | Folder | Holds |
 | --- | --- |
 | `core/` | what every other folder reads: defaults, errors, version |
-| `config/` | env flags and the config store (the JSON files under `DATA_DIR/config`) |
-| `db/` | the Postgres tables (one file each in `tables/`) and their relations; nothing reads them yet (#18) |
+| `config/` | env flags, the config shapes `/api` speaks read from and written to the tables, and the one-off import of 1.x files |
+| `db/` | the Postgres tables (one file each in `tables/`) their relations, and the client |
 | `http/` | the Express app (`createApp`) and server timeouts; shutdown and static files are `@cubicecho/server-kit/http` |
 | `auth/` | bearer-token and origin guards |
 | `api/` | the admin REST routes under `/api` and their error middleware |
 | `gateway/` | the `/v1` endpoints: model naming, scopes, model listing, the proxy, the pool balancer |
-| `usage/` | request and token counts: reading them out of responses, keeping them in `DATA_DIR/usage.json` |
+| `usage/` | request and token counts: reading them out of responses, writing a row per request, summing them up |
 
 ## Commands
 
@@ -75,20 +75,23 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   `http://localhost:11434/v1`). The router appends only the rest (`/models`,
   `/chat/completions`).
 - **Model listings are cached** per provider for
-  `GATEWAY_DEFAULTS.modelListCacheSeconds` and dropped when the config changes.
+  `GATEWAY_DEFAULTS.modelListCacheSeconds` and dropped when the provider changes (keyed by id and `updatedAt`).
   `GET /api/providers/:name/models?refresh=true` skips the cache.
-- **Deleting a provider prunes it from every workspace.** A workspace `PATCH`
-  replaces `members` whole, so the UI always sends the full map.
-- **Config writes are atomic and 0600** (temp file, `chmod`, `rename`), and
-  files are parsed with `.loose()` so hand-added keys survive a round trip.
-  The store watches the files (chokidar); `POST /api/reload` forces a reload.
+- **Links are foreign keys.** Deleting a provider takes its memberships, targets
+  and usage with it; deleting a workspace keeps its usage, without a workspace.
+  A workspace `PATCH` replaces `members` whole, so the UI always sends the full
+  map. Renaming a workspace keeps its slug.
+- **The gateway reads Postgres on every request** (`gateway/endpoint-scope.ts`),
+  so nothing has to be told that the config changed.
+- **`config/import.ts` runs at boot** and does nothing unless the database is
+  empty. It never logs a token or a key.
 - **Usage is counted in the proxy, from the provider's own numbers.** The
   response is piped through a tap that feeds `usage/reader.ts`; the bytes sent
   on are untouched. The one change to a request is
   `stream_options.include_usage` on a streamed completion (`withStreamUsage`),
   without which a stream reports no counts. A provider that refuses it is
   asked again without it and remembered in `StreamUsageRefusals` (in memory,
-  per name and base URL). Only a 2xx answer is counted.
+  per provider and base URL). Only a 2xx answer is counted.
 - **A llama.cpp provider's listing carries its served window.** The catalog asks
   `/props` per running model when it caches the listing
   (`gateway/served-window.ts`) and adds `context_length`. `/props` and
@@ -97,18 +100,11 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
 - **Nothing under a backend prefix falls back to the SPA.** `BACKEND_PATH_PREFIXES`
   in `http/app.ts` names them; a miss under one is a JSON 404. Add a prefix there
   when adding a route outside `/api` and `/v1`.
-- **`usage.json` sits outside `config/`** so the config watcher does not reload
-  on every flush. Writes are debounced (`USAGE_DEFAULTS.flushDelayMs`) and
-  flushed on shutdown. Deleting a provider drops its counts.
-- **Usage is one flat list of entries** keyed by day, workspace, provider and
-  model (`usage/store.ts`); every view in `GET /api/usage` is a sum over it. A
-  day is the server's local day (`usage/day.ts`). Days older than
-  `USAGE_DEFAULTS.detailDays` lose their day and stay in the totals, so a
-  provider's totals can exceed the sum of its `days`. An entry has no
-  `workspace` when the request came through the plain `/v1`.
-- **A workspace's usage follows its slug.** A rename moves the counts
-  (`renameWorkspace`), a delete keeps them under the providers
-  (`releaseWorkspace`). `DELETE /api/usage` resets everything.
+- **Usage is a row per answered request** (`usage/log.ts`), written after the
+  answer and waited for on shutdown. Every view in `GET /api/usage` is a sum
+  (`usage/summary.ts`). A day is the server's local day (`usage/day.ts`); only
+  the last `USAGE_DEFAULTS.detailDays` are listed, so a provider's totals can
+  exceed the sum of its `days`. `DELETE /api/usage` resets everything.
 - **`app/src/routeTree.gen.ts` is committed.** CI type-checks before it builds,
   so the tree has to be there. Regenerate it with `npx vite build` in `app/`
   after adding or renaming a route (`tsr generate` crashes under Node 26).

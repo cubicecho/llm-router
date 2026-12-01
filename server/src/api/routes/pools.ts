@@ -8,59 +8,63 @@ import {
   poolConfigSchema,
   updatePoolRequestSchema,
 } from '@llm-router/shared';
+import { eq } from 'drizzle-orm';
 import { Router } from 'express';
+import { readPools, readProviders } from '../../config/reads.ts';
+import { savePool } from '../../config/writes.ts';
 import { badInput, conflict, notFound } from '../../core/errors.ts';
+import { pools } from '../../db/schema.ts';
 import type { ApiDeps } from '../deps.ts';
 import { keptOrCleared } from './kept-or-cleared.ts';
 
 /**
  * Builds pool CRUD and each pool's live load, mounted at /api/pools.
  *
- * @param deps.store - Holds the pool, provider and workspace configs.
+ * @param deps.db - Holds the pools. Deleting one takes it off every workspace.
  * @param deps.balancer - Counts the requests in flight to each target.
  * @returns The router, with paths relative to /api/pools.
  */
-export function createPoolRoutes({ store, balancer }: ApiDeps): Router {
+export function createPoolRoutes({ db, balancer }: ApiDeps): Router {
   const router = Router();
 
-  const requirePool = (name: string): PoolConfig => {
-    const pool = store.getPool(name);
+  const findPool = async (name: string): Promise<PoolConfig | undefined> =>
+    (await readPools(db)).find((pool) => pool.name === name);
+
+  const requirePool = async (name: string): Promise<PoolConfig> => {
+    const pool = await findPool(name);
     if (!pool) {
       throw notFound(`Unknown pool "${name}"`);
     }
     return pool;
   };
 
+  /** Writes a pool and reads it back. */
+  const save = async (config: PoolConfig): Promise<PoolStatus> => {
+    await savePool(db, config);
+    return requirePool(config.name);
+  };
+
   /** Every target must name a provider that currently exists. */
-  const assertTargetsExist = (targets: readonly PoolTarget[] | undefined): void => {
-    for (const target of targets ?? []) {
-      if (!store.getProvider(target.provider)) {
-        throw badInput(`Unknown provider "${target.provider}" in pool targets`);
-      }
+  const assertTargetsExist = async (targets: readonly PoolTarget[] | undefined): Promise<void> => {
+    const known = new Set((await readProviders(db)).map((provider) => provider.name));
+    const unknown = targets?.find((target) => known.has(target.provider) === false);
+    if (unknown) {
+      throw badInput(`Unknown provider "${unknown.provider}" in pool targets`);
     }
   };
 
-  /** Takes a deleted pool off every workspace, so one made later under its name is not served unasked. */
-  const removeFromWorkspaces = async (name: string): Promise<void> => {
-    for (const workspace of store.getWorkspaces()) {
-      if (workspace.pools.includes(name)) {
-        await store.saveWorkspace({ ...workspace, pools: workspace.pools.filter((pool) => pool !== name) });
-      }
-    }
-  };
-
-  router.get('/', (_req, res) => {
-    const body: PoolStatus[] = store.getPools();
+  router.get('/', async (_req, res) => {
+    const body: PoolStatus[] = await readPools(db);
     res.json(body);
   });
 
   router.post('/', async (req, res) => {
     const request = createPoolRequestSchema.parse(req.body);
-    if (store.getPool(request.name)) {
+    if (await findPool(request.name)) {
       throw conflict(`Pool "${request.name}" already exists`);
     }
-    assertTargetsExist(request.targets);
-    const saved = await store.savePool(
+    await assertTargetsExist(request.targets);
+    const saved = await save(
       poolConfigSchema.parse({
         ...request,
         displayName: request.displayName || undefined,
@@ -70,17 +74,17 @@ export function createPoolRoutes({ store, balancer }: ApiDeps): Router {
     res.status(HttpStatus.Created).json(saved);
   });
 
-  router.get('/:name', (req, res) => {
-    const body: PoolStatus = requirePool(req.params.name);
+  router.get('/:name', async (req, res) => {
+    const body: PoolStatus = await requirePool(req.params.name);
     res.json(body);
   });
 
   router.patch('/:name', async (req, res) => {
-    const existing = requirePool(req.params.name);
+    const existing = await requirePool(req.params.name);
     const update = updatePoolRequestSchema.parse(req.body);
-    assertTargetsExist(update.targets);
+    await assertTargetsExist(update.targets);
     const isLoadFactorLeftOut = update.maxLoadFactor === undefined;
-    const saved = await store.savePool(
+    const saved = await save(
       poolConfigSchema.parse({
         ...existing,
         displayName: keptOrCleared(update.displayName, existing.displayName),
@@ -97,19 +101,23 @@ export function createPoolRoutes({ store, balancer }: ApiDeps): Router {
   });
 
   router.delete('/:name', async (req, res) => {
-    const { name } = requirePool(req.params.name);
-    await store.deletePool(name);
-    await removeFromWorkspaces(name);
+    const { name } = await requirePool(req.params.name);
+    await db.delete(pools).where(eq(pools.name, name));
     res.status(HttpStatus.NoContent).end();
   });
 
-  router.get('/:name/load', (req, res) => {
-    const pool = requirePool(req.params.name);
+  router.get('/:name/load', async (req, res) => {
+    const { name } = await requirePool(req.params.name);
+    const pool = await db.query.pools.findFirst({
+      where: { name },
+      with: { targets: { orderBy: { position: 'asc', id: 'asc' }, with: { provider: true } } },
+    });
     const body: PoolLoad = {
-      targets: pool.targets.map((target) => ({
-        ...target,
-        inFlight: balancer.inFlightTo(target.provider, target.model),
-        available: store.getProvider(target.provider)?.enabled === true,
+      targets: (pool?.targets ?? []).map(({ provider, model }) => ({
+        provider: provider.name,
+        model,
+        inFlight: balancer.inFlightTo(provider.id, model),
+        available: provider.enabled,
       })),
     };
     res.json(body);

@@ -1,8 +1,9 @@
 // Every fixed value someone might tune, as plain data. Nothing here computes, reads the environment or imports.
-// What an operator can change at run time lives in settings.json (`SETTINGS_DEFAULTS` in the shared package).
 
 /** Settings for the HTTP doors. */
 export interface HttpSettings {
+  /** Port to listen on. `PORT` overrides it. */
+  port: number;
   /**
    * Idle time before an inbound keep-alive connection is closed, in ms. Above the 60 s nginx and ALB hold theirs.
    * `HTTP_KEEP_ALIVE_TIMEOUT_MS` overrides it.
@@ -19,27 +20,25 @@ export interface HttpSettings {
 
 /** The fixed HTTP settings this build ships with. */
 export const HTTP_DEFAULTS: Readonly<HttpSettings> = Object.freeze({
+  port: 3000,
   keepAliveTimeoutMs: 75_000,
   outboundKeepAliveTimeoutMs: 30_000,
   bodyLimit: '32mb',
 });
 
-/** Settings for the config files under DATA_DIR/config. */
-export interface ConfigSettings {
-  /** How long config-file changes are gathered before one reload, in ms. */
-  watchDebounceMs: number;
-  /** Random bytes in a generated auth token. It is stored as twice as many hex characters. */
-  authTokenBytes: number;
+/** Settings for leaving Postgres. Reaching it is the kit's `DATABASE_DEFAULTS`. */
+export interface PoolSettings {
+  /** How long running queries get at shutdown before they are cancelled, in seconds. */
+  closeTimeoutSeconds: number;
 }
 
-/** The fixed config-file settings this build ships with. */
-export const CONFIG_DEFAULTS: Readonly<ConfigSettings> = Object.freeze({
-  watchDebounceMs: 300,
-  authTokenBytes: 32,
-});
+/** How the connection pool is closed. */
+export const POOL_DEFAULTS: Readonly<PoolSettings> = Object.freeze({ closeTimeoutSeconds: 2 });
 
 /** Settings for the calls to providers. */
 export interface GatewaySettings {
+  /** How long a provider may take to send response headers, in ms. `RESPONSE_TIMEOUT_MS` overrides it. */
+  responseTimeoutMs: number;
   /** How long a provider's model listing is reused before it is fetched again, in seconds. */
   modelListCacheSeconds: number;
   /** How long a provider may take to answer a model listing, in ms. Short, so one dead provider does not hold up the merged list. */
@@ -55,6 +54,7 @@ export interface GatewaySettings {
 
 /** The fixed gateway settings this build ships with. */
 export const GATEWAY_DEFAULTS: Readonly<GatewaySettings> = Object.freeze({
+  responseTimeoutMs: 600_000,
   modelListCacheSeconds: 60,
   modelListTimeoutMs: 10_000,
   errorBodyMaxChars: 500,
@@ -63,17 +63,14 @@ export const GATEWAY_DEFAULTS: Readonly<GatewaySettings> = Object.freeze({
 
 /** Settings for counting the tokens providers report. */
 export interface UsageSettings {
-  /** How long new counts wait in memory before usage.json is rewritten, in ms. One write then covers a burst of requests. */
-  flushDelayMs: number;
   /** Largest non-streamed response body read for its token counts, in bytes. A larger one is forwarded and counted as a request only. */
   maxResponseBytes: number;
-  /** How many days keep their own counts, today included. Older days are folded into the all-time totals. */
+  /** How many days are listed on their own, today included. Older ones are only in the totals. */
   detailDays: number;
 }
 
 /** The fixed usage settings this build ships with. */
 export const USAGE_DEFAULTS: Readonly<UsageSettings> = Object.freeze({
-  flushDelayMs: 2000,
   maxResponseBytes: 8_388_608,
   detailDays: 90,
 });

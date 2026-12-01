@@ -12,7 +12,6 @@
   "dependencies": {
     "@cubicecho/server-kit": "^0.8.0",
     "@llm-router/shared": "*",
-    "chokidar": "^4.0.0",
     "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.0.0",
     "postgres": "^3.4.10",

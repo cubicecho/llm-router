@@ -3,9 +3,7 @@ import {
   type CreatePoolRequest,
   type CreateProviderRequest,
   type CreateWorkspaceRequest,
-  type EditableSettings,
   type ErrorCode,
-  editableSettingsSchema,
   HttpStatus,
   type ModelsResponse,
   modelsResponseSchema,
@@ -15,13 +13,10 @@ import {
   poolLoadSchema,
   poolStatusSchema,
   providerStatusSchema,
-  type ReloadResponse,
   type RouterStatus,
-  reloadResponseSchema,
   routerStatusSchema,
   type UpdatePoolRequest,
   type UpdateProviderRequest,
-  type UpdateSettingsRequest,
   type UpdateWorkspaceRequest,
   type UsageResponse,
   usageResponseSchema,
@@ -205,34 +200,6 @@ async function requestNoContent(path: string, options: RequestOptions = {}): Pro
  */
 export function getStatus(): Promise<RouterStatus> {
   return request('/api/status', routerStatusSchema);
-}
-
-/**
- * Reads the editable settings from `GET /api/settings`.
- *
- * @returns The settings the UI may change.
- */
-export function getSettings(): Promise<EditableSettings> {
-  return request('/api/settings', editableSettingsSchema);
-}
-
-/**
- * Changes settings with `PATCH /api/settings`.
- *
- * @param body - Only the settings to change.
- * @returns The settings after the change.
- */
-export function updateSettings(body: UpdateSettingsRequest): Promise<EditableSettings> {
-  return request('/api/settings', editableSettingsSchema, { method: 'PATCH', body });
-}
-
-/**
- * Makes the router re-read its config files with `POST /api/reload`.
- *
- * @returns How many providers and workspaces it now has.
- */
-export function reloadConfig(): Promise<ReloadResponse> {
-  return request('/api/reload', reloadResponseSchema, { method: 'POST' });
 }
 
 /**

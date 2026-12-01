@@ -1,5 +1,5 @@
-import type { ProviderConfig } from '@llm-router/shared';
 import { isRecord } from '../core/is-record.ts';
+import type { ProviderRow } from '../db/schema.ts';
 import type { UpstreamModel } from './models.ts';
 import { providerHeaders } from './provider-headers.ts';
 import { fetchWithin, serverRoot, type UpstreamFetch } from './upstream-fetch.ts';
@@ -14,7 +14,7 @@ export const PROPS_PATH = '/props';
  * @param upstreamId - The model's id at the provider. A llama.cpp router reads it; a single-model server ignores it.
  * @returns `<server root>/props?model=<id>`.
  */
-export function propsUrl(provider: ProviderConfig, upstreamId: string): string {
+export function propsUrl(provider: ProviderRow, upstreamId: string): string {
   return `${serverRoot(provider.baseUrl)}${PROPS_PATH}?model=${encodeURIComponent(upstreamId)}`;
 }
 
@@ -65,7 +65,7 @@ function isRunning(model: UpstreamModel): boolean {
  */
 async function readServedWindow(
   fetch: UpstreamFetch,
-  provider: ProviderConfig,
+  provider: ProviderRow,
   upstreamId: string,
   timeoutMs: number,
 ): Promise<number> {
@@ -105,7 +105,7 @@ async function readServedWindow(
  */
 export async function withServedWindows(
   fetch: UpstreamFetch,
-  provider: ProviderConfig,
+  provider: ProviderRow,
   models: UpstreamModel[],
   timeoutMs: number,
 ): Promise<UpstreamModel[]> {

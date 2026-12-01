@@ -1,8 +1,7 @@
 import { HttpStatus } from '@llm-router/shared';
 import { type Request, Router } from 'express';
-import type { ConfigStore } from '../config/store.ts';
 import { notFound } from '../core/errors.ts';
-import type { UsageStore } from '../usage/store.ts';
+import type { UsageLog } from '../usage/log.ts';
 import type { PoolBalancer } from './balancer.ts';
 import type { EndpointScope, ScopePool } from './endpoint-scope.ts';
 import { listScopeModels, type ModelCatalog, type ScopedModel } from './models.ts';
@@ -12,16 +11,17 @@ import type { UpstreamFetch } from './upstream-fetch.ts';
 
 /** What the OpenAI-compatible routes are built over. */
 export interface GatewayDeps {
-  store: ConfigStore;
   catalog: ModelCatalog;
   /** Reaches the providers for proxied calls. */
   fetch: UpstreamFetch;
   /** Counts each answered request and the tokens it reported. */
-  usage: UsageStore;
+  usage: UsageLog;
   /** Picks the target of a request that names a pool. */
   balancer: PoolBalancer;
   /** The providers `stream_options.include_usage` is no longer added for. */
   streamUsageRefusals: StreamUsageRefusals;
+  /** How long a provider may take to send response headers, in ms. */
+  responseTimeoutMs: number;
 }
 
 /** OpenAI's `object` for one model. */
@@ -67,21 +67,24 @@ async function listOpenAiModels(scope: EndpointScope, catalog: ModelCatalog): Pr
 /**
  * Builds the OpenAI-compatible routes of one endpoint, with paths relative to its `/v1`.
  *
- * @param deps - The store, the model catalog, the provider `fetch`, usage, the pool balancer and the usage refusals.
+ * @param deps - The model catalog, the provider `fetch`, usage, the pool balancer and the usage refusals.
  * @param resolveScope - Works out the providers a request may reach; throws to refuse it.
  * @returns A router serving `GET /models`, `GET /models/<id>` and every JSON `POST`.
  */
-export function createEndpointRouter(deps: GatewayDeps, resolveScope: (req: Request) => EndpointScope): Router {
-  const { store, catalog, fetch, usage, balancer, streamUsageRefusals } = deps;
+export function createEndpointRouter(
+  deps: GatewayDeps,
+  resolveScope: (req: Request) => Promise<EndpointScope>,
+): Router {
+  const { catalog, ...call } = deps;
   const router = Router({ mergeParams: true });
 
   router.get('/models', async (req, res) => {
-    res.json({ object: LIST_OBJECT, data: await listOpenAiModels(resolveScope(req), catalog) });
+    res.json({ object: LIST_OBJECT, data: await listOpenAiModels(await resolveScope(req), catalog) });
   });
 
   router.get('/models/*id', async (req, res) => {
     const id = req.params.id.join('/');
-    const models = await listOpenAiModels(resolveScope(req), catalog);
+    const models = await listOpenAiModels(await resolveScope(req), catalog);
     const model = models.find((candidate) => candidate.id === id);
     if (!model) {
       throw new ModelNotFoundError(id);
@@ -90,19 +93,7 @@ export function createEndpointRouter(deps: GatewayDeps, resolveScope: (req: Requ
   });
 
   router.post('/*path', async (req, res) => {
-    await proxyToProvider(
-      {
-        scope: resolveScope(req),
-        pathSegments: req.params.path,
-        fetch,
-        usage,
-        balancer,
-        streamUsageRefusals,
-        responseTimeoutMs: store.getSettings().responseTimeoutMs,
-      },
-      req,
-      res,
-    );
+    await proxyToProvider({ ...call, scope: await resolveScope(req), pathSegments: req.params.path }, req, res);
   });
 
   router.use((req) => {

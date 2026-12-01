@@ -31,7 +31,7 @@ export function TokenForm({ onUnlock }: TokenFormProps) {
       title="Authentication required"
       description={
         <>
-          Enter the router token (from <Code>LLM_ROUTER_TOKEN</Code> or <Code>settings.json</Code>).
+          Enter the router token (from <Code>LLM_ROUTER_TOKEN</Code>).
         </>
       }
       contentSlot={

@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HTTP_DEFAULTS } from '../../core/defaults.ts';
+import { GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../../core/defaults.ts';
 import {
+  allowedOrigins,
   authDisabledByEnv,
+  databaseUrl,
   dataDir,
   envToken,
   keepAliveTimeoutMs,
@@ -10,9 +12,8 @@ import {
   listenPort,
   outboundKeepAliveTimeoutMs,
   refusePlaceholderToken,
+  responseTimeoutMs,
 } from '../env.ts';
-
-const SETTINGS_PORT = 3000;
 
 describe('dataDir', () => {
   it('is DATA_DIR as an absolute path, or ./data', () => {
@@ -23,28 +24,27 @@ describe('dataDir', () => {
 });
 
 describe('listenPort', () => {
-  it('is the settings port when PORT is unset or empty', () => {
-    expect(listenPort(SETTINGS_PORT, {})).toBe(SETTINGS_PORT);
-    expect(listenPort(SETTINGS_PORT, { PORT: '' })).toBe(SETTINGS_PORT);
+  it('is the default when PORT is unset or empty', () => {
+    expect(listenPort({})).toBe(HTTP_DEFAULTS.port);
+    expect(listenPort({ PORT: '' })).toBe(HTTP_DEFAULTS.port);
   });
 
   it('is PORT when that is a port number', () => {
-    expect(listenPort(SETTINGS_PORT, { PORT: '8080' })).toBe(8080);
-    expect(listenPort(SETTINGS_PORT, { PORT: '0' })).toBe(0);
+    expect(listenPort({ PORT: '8080' })).toBe(8080);
+    expect(listenPort({ PORT: '0' })).toBe(0);
   });
 
   it('refuses a PORT that is not a port number, naming the value', () => {
     for (const PORT of ['http', '80.5', '-1', '65536']) {
-      expect(() => listenPort(SETTINGS_PORT, { PORT })).toThrow(`PORT is "${PORT}"`);
+      expect(() => listenPort({ PORT })).toThrow(`PORT is "${PORT}"`);
     }
   });
 });
 
 describe('listenHost', () => {
-  it('is HOST, then the settings host, then every interface', () => {
-    expect(listenHost('127.0.0.1', { HOST: '0.0.0.0' })).toBe('0.0.0.0');
-    expect(listenHost('127.0.0.1', {})).toBe('127.0.0.1');
-    expect(listenHost(undefined, {})).toBeUndefined();
+  it('is HOST, or every interface', () => {
+    expect(listenHost({ HOST: '127.0.0.1' })).toBe('127.0.0.1');
+    expect(listenHost({})).toBeUndefined();
   });
 });
 
@@ -110,5 +110,30 @@ describe('refusePlaceholderToken', () => {
   it('lets any other token, or none, through', () => {
     expect(() => refusePlaceholderToken({ LLM_ROUTER_TOKEN: 'long-random-value' })).not.toThrow();
     expect(() => refusePlaceholderToken({})).not.toThrow();
+  });
+});
+
+describe('databaseUrl', () => {
+  it('is DATABASE_URL, and refuses to go without one', () => {
+    expect(databaseUrl({ DATABASE_URL: 'postgres://db/x' })).toBe('postgres://db/x');
+    for (const DATABASE_URL of [undefined, '']) {
+      expect(() => databaseUrl({ DATABASE_URL })).toThrow('DATABASE_URL is required');
+    }
+  });
+});
+
+describe('responseTimeoutMs', () => {
+  it('is RESPONSE_TIMEOUT_MS when that is a positive whole number, or the default', () => {
+    expect(responseTimeoutMs({ RESPONSE_TIMEOUT_MS: '30000' })).toBe(30_000);
+    for (const RESPONSE_TIMEOUT_MS of [undefined, '', '0', 'soon']) {
+      expect(responseTimeoutMs({ RESPONSE_TIMEOUT_MS })).toBe(GATEWAY_DEFAULTS.responseTimeoutMs);
+    }
+  });
+});
+
+describe('allowedOrigins', () => {
+  it('is the list in ALLOWED_ORIGINS, without blanks', () => {
+    expect(allowedOrigins({ ALLOWED_ORIGINS: 'https://a, ,https://b' })).toEqual(['https://a', 'https://b']);
+    expect(allowedOrigins({})).toEqual([]);
   });
 });

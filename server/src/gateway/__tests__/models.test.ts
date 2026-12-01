@@ -1,11 +1,12 @@
-import { ErrorCode, type ProviderConfig } from '@llm-router/shared';
+import { ErrorCode } from '@llm-router/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EndpointScope } from '../endpoint-scope.ts';
 import { listScopeModels, ModelCatalog } from '../models.ts';
 import type { UpstreamFetch } from '../upstream-fetch.ts';
+import { providerRow } from './rows.ts';
 
-const ALPHA: ProviderConfig = { name: 'alpha', enabled: true, baseUrl: 'http://alpha.test/v1', headers: {} };
-const BETA: ProviderConfig = { name: 'beta', enabled: true, baseUrl: 'http://beta.test/v1', headers: {} };
+const ALPHA = providerRow('alpha');
+const BETA = providerRow('beta');
 const CACHE_SECONDS = 60;
 const ERROR_BODY_MAX_CHARS = 10;
 const NOT_FOUND = 404;
@@ -55,14 +56,17 @@ describe('ModelCatalog', () => {
     expect(provider.calls()).toBe(2);
   });
 
-  it('fetches again for a provider whose config was saved, and after forget', async () => {
+  it('fetches again for a provider that was saved, and after forget', async () => {
     const provider = listing(['small']);
     const catalog = new ModelCatalog(provider.fetch);
     await catalog.list(ALPHA);
     await catalog.list({ ...ALPHA });
+    expect(provider.calls()).toBe(1);
+    const saved = { ...ALPHA, updatedAt: new Date('2026-06-01T00:00:00Z') };
+    await catalog.list(saved);
     expect(provider.calls()).toBe(2);
-    catalog.forget(ALPHA.name);
-    await catalog.list({ ...ALPHA });
+    catalog.forget(ALPHA.id);
+    await catalog.list(saved);
     expect(provider.calls()).toBe(3);
   });
 

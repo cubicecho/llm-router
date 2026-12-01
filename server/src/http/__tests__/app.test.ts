@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -6,12 +6,14 @@ import path from 'node:path';
 import { ErrorCode, poolConfigSchema, workspaceConfigSchema } from '@llm-router/shared';
 import express from 'express';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfigStore } from '../../config/store.ts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { savePool, saveWorkspace } from '../../config/writes.ts';
 import { SERVER_VERSION } from '../../core/version.ts';
+import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
 import { ModelCatalog } from '../../gateway/models.ts';
 import type { UpstreamFetch } from '../../gateway/upstream-fetch.ts';
 import { localDay } from '../../usage/day.ts';
+import { UsageLog } from '../../usage/log.ts';
 import { createApp } from '../app.ts';
 
 /** What a stub provider saw of one request. */
@@ -93,16 +95,19 @@ async function startProvider(models: string[], ownedBy = 'stub'): Promise<StubPr
 
 describe('LLM Router', () => {
   let dataDir: string;
-  let store: ConfigStore;
-  let token: string;
+  let db: TestDb;
+  let usage: UsageLog;
+  const token = 'test-token';
   let app: ReturnType<typeof createApp>;
   let alpha: StubProvider;
   let beta: StubProvider;
 
   const upstreamFetch: UpstreamFetch = (url, init) => fetch(url, init);
-  const build = (fetchImpl: UpstreamFetch = upstreamFetch) =>
+  const build = (fetchImpl: UpstreamFetch = upstreamFetch, responseTimeoutMs?: number) =>
     createApp({
-      store,
+      db,
+      usage,
+      ...(responseTimeoutMs === undefined ? {} : { responseTimeoutMs }),
       fetch: fetchImpl,
       catalog: new ModelCatalog(fetchImpl, { modelListTimeoutMs: 500 }),
       appDistDir: path.join(dataDir, 'no-such-dist'),
@@ -110,16 +115,20 @@ describe('LLM Router', () => {
   const authed = (req: request.Test) => req.set('Authorization', `Bearer ${token}`);
   const addProvider = (body: Record<string, unknown>) => authed(request(app).post('/api/providers')).send(body);
 
+  beforeAll(async () => {
+    db = await createTestDb();
+  });
+  afterAll(() => closeTestDb(db));
+
   beforeEach(async () => {
-    // A developer's own .env must not decide whether a token is generated here.
-    vi.stubEnv('LLM_ROUTER_TOKEN', undefined);
+    await resetTestDb(db);
+    usage = new UsageLog(db);
+    // Auth goes in #21; until then the environment alone decides it.
+    vi.stubEnv('LLM_ROUTER_TOKEN', token);
     vi.stubEnv('SECURE_LOCAL_NET', undefined);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     dataDir = await mkdtemp(path.join(tmpdir(), 'llm-router-'));
-    store = new ConfigStore(dataDir);
-    await store.init();
-    token = store.getSettings().authToken as string;
     alpha = await startProvider(['small', 'large', 'broken']);
     beta = await startProvider(['org/embed']);
     app = build();
@@ -128,7 +137,7 @@ describe('LLM Router', () => {
   afterEach(async () => {
     await alpha.close();
     await beta.close();
-    await store.close();
+    await usage.settle();
     await rm(dataDir, { recursive: true, force: true });
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
@@ -139,6 +148,16 @@ describe('LLM Router', () => {
       const res = await request(app).get('/healthz');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ ok: true, version: SERVER_VERSION });
+    });
+
+    it('answers /healthz with a 503 when Postgres does not answer, and does not say why', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const closed = await createTestDb();
+      const brokenApp = createApp({ db: closed, fetch: upstreamFetch, appDistDir: path.join(dataDir, 'none') });
+      await closeTestDb(closed);
+      const res = await request(brokenApp).get('/healthz');
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({ ok: false, version: SERVER_VERSION });
     });
 
     it('requires the token on /api, in the /api envelope', async () => {
@@ -182,19 +201,18 @@ describe('LLM Router', () => {
       const one = await authed(request(app).get('/api/providers/alpha'));
       expect(JSON.stringify(one.body)).not.toContain('sk-secret');
 
-      const file = await readFile(path.join(dataDir, 'config/providers/alpha.json'), 'utf8');
-      expect(JSON.parse(file).apiKey).toBe('sk-secret');
+      expect(await db.query.providers.findFirst()).toMatchObject({ apiKey: 'sk-secret' });
     });
 
     it('keeps the key on an update that leaves it out, and removes it on null', async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-secret' });
       const renamed = await authed(request(app).patch('/api/providers/alpha')).send({ displayName: 'Alpha' });
       expect(renamed.body).toMatchObject({ displayName: 'Alpha', apiKeySet: true });
-      expect(store.getProvider('alpha')?.apiKey).toBe('sk-secret');
+      expect((await db.query.providers.findFirst())?.apiKey).toBe('sk-secret');
 
       const cleared = await authed(request(app).patch('/api/providers/alpha')).send({ apiKey: null });
       expect(cleared.body.apiKeySet).toBe(false);
-      expect(store.getProvider('alpha')?.apiKey).toBeUndefined();
+      expect((await db.query.providers.findFirst())?.apiKey).toBeNull();
     });
 
     it('validates input and refuses a duplicate name', async () => {
@@ -226,12 +244,12 @@ describe('LLM Router', () => {
       await authed(request(app).post('/api/workspaces')).send({ name: 'Team', members: { alpha: {} } });
       const deleted = await authed(request(app).delete('/api/providers/alpha'));
       expect(deleted.status).toBe(204);
-      expect(store.getWorkspace('team')?.members).toEqual({});
+      expect((await authed(request(app).get('/api/workspaces/team'))).body.members).toEqual({});
     });
   });
 
   describe('workspaces', () => {
-    it('creates, renames and deletes a workspace', async () => {
+    it('creates, renames and deletes a workspace, whose URL outlives a rename', async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl });
       const created = await authed(request(app).post('/api/workspaces')).send({
         name: 'My Team',
@@ -244,10 +262,9 @@ describe('LLM Router', () => {
       expect(unknownMember.status).toBe(400);
 
       const renamed = await authed(request(app).patch('/api/workspaces/my-team')).send({ name: 'Other' });
-      expect(renamed.body.slug).toBe('other');
-      expect((await authed(request(app).get('/api/workspaces/my-team'))).status).toBe(404);
+      expect(renamed.body).toMatchObject({ name: 'Other', slug: 'my-team' });
 
-      expect((await authed(request(app).delete('/api/workspaces/other'))).status).toBe(204);
+      expect((await authed(request(app).delete('/api/workspaces/my-team'))).status).toBe(204);
       expect((await authed(request(app).get('/api/workspaces'))).body).toEqual([]);
     });
   });
@@ -304,10 +321,12 @@ describe('LLM Router', () => {
       expect(unknownPool.status).toBe(400);
 
       await authed(request(app).delete('/api/providers/beta'));
-      expect(store.getPool('shared')?.targets).toEqual([{ provider: 'alpha', model: 'small' }]);
+      expect((await authed(request(app).get('/api/pools/shared'))).body.targets).toEqual([
+        { provider: 'alpha', model: 'small' },
+      ]);
 
       await authed(request(app).delete('/api/pools/shared'));
-      expect(store.getWorkspace('team')?.pools).toEqual([]);
+      expect((await authed(request(app).get('/api/workspaces/team'))).body.pools).toEqual([]);
     });
 
     it('reports each target’s requests in flight and whether its provider is enabled', async () => {
@@ -404,10 +423,11 @@ describe('LLM Router', () => {
     });
 
     it('lists a pool first, under its own name, on /v1 and on a workspace that serves it', async () => {
-      await store.savePool(
+      await savePool(
+        db,
         poolConfigSchema.parse({ name: 'shared', targets: [{ provider: 'beta', model: 'org/embed' }] }),
       );
-      await store.saveWorkspace(workspaceConfigSchema.parse({ name: 'team', slug: 'team', pools: ['shared'] }));
+      await saveWorkspace(db, workspaceConfigSchema.parse({ name: 'team', slug: 'team', pools: ['shared'] }));
 
       const global = await authed(request(app).get('/v1/models'));
       expect(global.body.data[0]).toEqual({ id: 'shared', object: 'model', created: 0, owned_by: 'pool' });
@@ -418,7 +438,8 @@ describe('LLM Router', () => {
     });
 
     it('leaves out a pool whose targets all have a disabled provider', async () => {
-      await store.savePool(
+      await savePool(
+        db,
         poolConfigSchema.parse({ name: 'shared', targets: [{ provider: 'beta', model: 'org/embed' }] }),
       );
       await authed(request(app).patch('/api/providers/beta')).send({ enabled: false });
@@ -490,7 +511,7 @@ describe('LLM Router', () => {
       const appDistDir = path.join(dataDir, 'dist');
       await mkdir(appDistDir);
       await writeFile(path.join(appDistDir, 'index.html'), '<!doctype html><title>llm-router</title>');
-      app = createApp({ store, fetch: upstreamFetch, appDistDir });
+      app = createApp({ db, fetch: upstreamFetch, appDistDir });
     });
 
     it('is served for its own routes', async () => {
@@ -601,12 +622,11 @@ describe('LLM Router', () => {
     });
 
     it('answers 504 when the provider does not start answering in time', async () => {
-      await store.updateSettings({ responseTimeoutMs: 30 });
       const never: UpstreamFetch = (_url, init) =>
         new Promise((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
         });
-      const res = await authed(request(build(never)).post('/v1/chat/completions')).send({ model: 'alpha/small' });
+      const res = await authed(request(build(never, 30)).post('/v1/chat/completions')).send({ model: 'alpha/small' });
       expect(res.status).toBe(504);
       expect(res.body.error.code).toBe('upstream_timeout');
     });
@@ -621,7 +641,10 @@ describe('LLM Router', () => {
   describe('usage', () => {
     const chat = (model: string, extra: Record<string, unknown> = {}, base = '/v1') =>
       authed(request(app).post(`${base}/chat/completions`)).send({ model, ...extra });
-    const getUsage = async () => (await authed(request(app).get('/api/usage'))).body;
+    const getUsage = async () => {
+      await usage.settle();
+      return (await authed(request(app).get('/api/usage'))).body;
+    };
     const NOTHING = { providers: [], workspaces: [] };
 
     beforeEach(async () => {
@@ -672,9 +695,9 @@ describe('LLM Router', () => {
       await chat('alpha/large');
       const day = localDay(new Date());
 
-      const usage = await getUsage();
-      expect(usage.providers).toMatchObject([{ provider: 'alpha', requests: 2, inputTokens: 22 }]);
-      expect(usage.workspaces).toEqual([
+      const counts = await getUsage();
+      expect(counts.providers).toMatchObject([{ provider: 'alpha', requests: 2, inputTokens: 22 }]);
+      expect(counts.workspaces).toEqual([
         {
           workspace: 'team',
           requests: 1,
@@ -686,15 +709,15 @@ describe('LLM Router', () => {
       ]);
     });
 
-    it('moves a renamed workspace’s counts to its new slug, and a deleted one’s stay with the provider', async () => {
+    it('keeps a renamed workspace’s counts, and a deleted one’s under the provider', async () => {
       await chat('alpha/large', {}, '/w/team/v1');
       await authed(request(app).patch('/api/workspaces/team')).send({ name: 'Research' });
-      expect((await getUsage()).workspaces).toMatchObject([{ workspace: 'research', requests: 1 }]);
+      expect((await getUsage()).workspaces).toMatchObject([{ workspace: 'team', requests: 1 }]);
 
-      await authed(request(app).delete('/api/workspaces/research'));
-      const usage = await getUsage();
-      expect(usage.workspaces).toEqual([]);
-      expect(usage.providers).toMatchObject([{ provider: 'alpha', requests: 1 }]);
+      await authed(request(app).delete('/api/workspaces/team'));
+      const counts = await getUsage();
+      expect(counts.workspaces).toEqual([]);
+      expect(counts.providers).toMatchObject([{ provider: 'alpha', requests: 1 }]);
     });
 
     it('counts a request without tokens when the provider reports none', async () => {
