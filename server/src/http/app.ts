@@ -21,6 +21,7 @@ import { StreamUsageRefusals } from '../gateway/proxy.ts';
 import { createEndpointRouter } from '../gateway/routes.ts';
 import { PROPS_PATH } from '../gateway/served-window.ts';
 import type { UpstreamFetch } from '../gateway/upstream-fetch.ts';
+import { createGraphQLHandler } from '../graphql/handler.ts';
 import { UsageLog } from '../usage/log.ts';
 import { outboundFetch } from './tuning.ts';
 
@@ -28,7 +29,14 @@ import { outboundFetch } from './tuning.ts';
  * Path prefixes the backend answers. The web UI's fallback leaves them alone, and a miss under one is a JSON 404:
  * a client probing an API path must not be handed `index.html` with a 200.
  */
-const BACKEND_PATH_PREFIXES = ['/api', GLOBAL_ENDPOINT_PATH, WORKSPACE_PATH_PREFIX, PROPS_PATH, '/healthz'] as const;
+const BACKEND_PATH_PREFIXES = [
+  '/api',
+  '/graphql',
+  GLOBAL_ENDPOINT_PATH,
+  WORKSPACE_PATH_PREFIX,
+  PROPS_PATH,
+  '/healthz',
+] as const;
 
 /**
  * Tells whether a request path is one the backend answers.
@@ -94,6 +102,15 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   app.use('/api', createAuthMiddleware(getAuth), createApiRouter({ db, catalog, balancer }));
+
+  const graphql = createGraphQLHandler({ db, catalog, balancer, startedAt: new Date() });
+  // `all`, not `use`: a mounted `use` strips the path, and Yoga matches its endpoint itself.
+  app.all(
+    graphql.graphqlEndpoint,
+    createOriginMiddleware(getAllowedOrigins),
+    createAuthMiddleware(getAuth),
+    (req, res) => graphql(req, res),
+  );
 
   const streamUsageRefusals = new StreamUsageRefusals();
   const gateway = { catalog, fetch, usage, balancer, streamUsageRefusals, responseTimeoutMs };

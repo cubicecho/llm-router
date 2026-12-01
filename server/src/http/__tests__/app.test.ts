@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ErrorCode, poolConfigSchema, workspaceConfigSchema } from '@llm-router/shared';
 import express from 'express';
 import request from 'supertest';
+import { fetch } from 'undici';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { savePool, saveWorkspace } from '../../config/writes.ts';
 import { SERVER_VERSION } from '../../core/version.ts';

@@ -1,4 +1,5 @@
 import { ErrorCode } from '@llm-router/shared';
+import { Response } from 'undici';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EndpointScope } from '../endpoint-scope.ts';
 import { listScopeModels, ModelCatalog } from '../models.ts';

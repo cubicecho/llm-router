@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { ErrorCode, HttpStatus, PoolAffinity, PoolStrategy } from '@llm-router/shared';
 import express from 'express';
 import request from 'supertest';
+import { Response } from 'undici';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServedBy, UsageLog } from '../../usage/log.ts';
 import type { ReportedUsage } from '../../usage/reader.ts';

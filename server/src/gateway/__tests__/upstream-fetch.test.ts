@@ -1,4 +1,5 @@
 import { ErrorCode } from '@llm-router/shared';
+import { Response } from 'undici';
 import { describe, expect, it } from 'vitest';
 import { fetchWithin, type UpstreamFetch, upstreamUrl } from '../upstream-fetch.ts';
 
