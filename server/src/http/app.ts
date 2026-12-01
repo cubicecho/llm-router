@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { createStaticHandler } from '@cubicecho/server-kit/http';
 import { GLOBAL_ENDPOINT_PATH, type Health, WORKSPACE_PATH_PREFIX, workspaceEndpointPath } from '@llm-router/shared';
 import express from 'express';
 import { errorMiddleware } from '../api/error-middleware.ts';
@@ -120,13 +121,13 @@ export function createApp(deps: AppDeps): express.Express {
   // Production: serve the built web UI with an SPA fallback for non-API GETs.
   const appDist = deps.appDistDir ?? path.resolve(import.meta.dirname, '../../../app/dist');
   if (existsSync(appDist)) {
-    app.use(express.static(appDist));
+    const serveApp = createStaticHandler(appDist);
     app.use((req, res, next) => {
-      if (req.method === 'GET' && isBackendPath(req.path) === false) {
-        res.sendFile(path.join(appDist, 'index.html'));
+      if (isBackendPath(req.path)) {
+        next();
         return;
       }
-      next();
+      serveApp(req, res);
     });
   }
 

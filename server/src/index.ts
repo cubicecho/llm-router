@@ -1,3 +1,4 @@
+import { stopOnSignals } from '@cubicecho/server-kit/http';
 import {
   authDisabledByEnv,
   dataDir as envDataDir,
@@ -8,7 +9,6 @@ import {
 } from './config/env.ts';
 import { ConfigStore } from './config/store.ts';
 import { createApp } from './http/app.ts';
-import { stopOnSignals } from './http/shutdown.ts';
 import { tuneInbound } from './http/tuning.ts';
 import { UsageStore } from './usage/store.ts';
 
