@@ -2,6 +2,8 @@ services:
   llm-router:
     build: .
     image: llm-router
+    depends_on:
+      postgres: { condition: service_healthy }
     ports:
       - '3000:3000'
     volumes:
@@ -28,3 +30,19 @@ services:
       timeout: 5s
       start_period: 15s
       retries: 3
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: llm_router
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-llm_router}
+      POSTGRES_DB: llm_router
+    # No `ports`: the database is for the router beside it.
+    volumes: [llm_router_pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U llm_router -d llm_router']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  llm_router_pgdata:
