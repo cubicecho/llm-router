@@ -247,14 +247,12 @@ export const poolLoadSchema = z.object({
 /** A pool's live load. */
 export type PoolLoad = z.infer<typeof poolLoadSchema>;
 
-/** The router's own status: version, uptime, counts and whether auth is on. */
+/** The router's own status: version, uptime and counts. */
 export const routerStatusSchema = z.object({
   version: z.string(),
   uptimeSeconds: z.number(),
   providerCount: z.number(),
   workspaceCount: z.number(),
-  /** Whether a bearer token is required right now, the environment's override included. */
-  authEnabled: z.boolean(),
 });
 /** The router's own status. */
 export type RouterStatus = z.infer<typeof routerStatusSchema>;

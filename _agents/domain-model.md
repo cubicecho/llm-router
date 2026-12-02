@@ -15,9 +15,9 @@ spread one model over several servers as a pool.
 ## Flow
 
 ```
-client → origin guard → auth → endpoint scope → (balancer, for a pool) → proxy → provider
+client → origin guard → endpoint scope → (balancer, for a pool) → proxy → provider
                                                   └→ usage reader → usage log → Postgres
-web UI → origin guard → auth → GraphQL API → Postgres
+web UI → origin guard → GraphQL API → Postgres
 first start of 2.0 → import → Postgres (once, from a 1.x router's files)
 ```
 
@@ -28,15 +28,15 @@ first start of 2.0 → import → Postgres (once, from a 1.x router's files)
   the GraphQL API at `/graphql`, which reads and writes Postgres.
 
 Dependencies point from specific to general: `graphql` and `gateway` know `db`, `config`, `usage` and
-`core`, and `graphql` knows `gateway` for model listings and pool load; `auth` knows `config`; nothing
+`core`, and `graphql` knows `gateway` for model listings and pool load; `auth` knows `core`; nothing
 knows `http`.
 
 ## Actors
 
 | Actor | Is | Reaches the system through | May change |
 |---|---|---|---|
-| Operator | The one person who runs the router | The web UI and the GraphQL API, with the bearer token when `LLM_ROUTER_TOKEN` is set | Providers, workspaces, pools; can reset usage. Settings are environment variables |
-| Client | An app or SDK using a model | A `/v1` endpoint, with the bearer token; browsers only from an allowed origin | Nothing stored, except the usage its requests add and, while a request runs, its target's in-flight count |
+| Operator | The one person who runs the router | The web UI and the GraphQL API, with no credential (no auth until #21) | Providers, workspaces, pools; can reset usage. Settings are environment variables |
+| Client | An app or SDK using a model | A `/v1` endpoint, with no credential; browsers only from an allowed origin | Nothing stored, except the usage its requests add and, while a request runs, its target's in-flight count |
 
 ## Lifecycles
 
@@ -139,7 +139,7 @@ several requests and have no day. The `resetUsage` mutation removes all.
   `gateway/affinity.ts`.
 - **Bounded load (load factor):** an optional limit that lets a sticky request leave a
   target running more than the factor times the pool's average. Owner: `maxLoadFactor`.
-- **Settings:** the router's own options: port, host, bearer token, allowed origins,
+- **Settings:** the router's own options: port, host, allowed origins,
   response timeout. They are environment variables, read at start. Owner:
   `server/src/config/env.ts`.
 
@@ -167,8 +167,9 @@ several requests and have no day. The `resetUsage` mutation removes all.
   row. Owner: `server/src/db/` (tables, relations, client).
 - **Import:** the one-off move of a 1.x router's files into an empty database, which then
   renames them `*.imported`. Owner: `config/import.ts`.
-- **Effective auth:** whether a bearer token is required: only when `LLM_ROUTER_TOKEN` is
-  set and `SECURE_LOCAL_NET` is not. Owner: `config/effective-auth.ts`. It goes in #21.
+- **No auth:** there is none until #21; anyone who can reach the port can use and change
+  the router. The origin guard (`auth/middleware.ts`) only refuses a browser page from
+  another site.
 - **Endpoint scope:** the providers and pools one endpoint may reach, with each member's
   allowlist and each pool's candidates. Owner: `gateway/endpoint-scope.ts`.
 - **Balancer:** picks a pool's target per request and holds its in-flight slot as a lease.

@@ -153,7 +153,6 @@ export function routerStatus(overrides: Partial<RouterStatus> = {}): RouterStatu
     uptimeSeconds: 3725,
     providerCount: 2,
     workspaceCount: 1,
-    authEnabled: true,
     ...overrides,
   });
 }

@@ -4,9 +4,6 @@ import path from 'node:path';
 import { DATABASE_DEFAULTS } from '@cubicecho/server-kit/db';
 import { GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../core/defaults.ts';
 
-/** The token `.env.example` ships with, which protects nothing once it is public. */
-const PLACEHOLDER_TOKEN = 'change-me';
-
 /** The highest TCP port number. */
 const MAX_PORT = 65_535;
 
@@ -16,8 +13,8 @@ const DEFAULT_DATA_DIR = './data';
 /** The `NODE_ENV` of a production run. */
 const NODE_ENV_PRODUCTION = 'production';
 
-/** The values of a switch variable that turn it on. */
-const TRUTHY_ENV = new Set(['1', 'true', 'yes', 'on']);
+/** The variables of 1.x's bearer-token auth, which 2.0 no longer reads. Auth comes back in #21. */
+const RETIRED_AUTH_VARIABLES = ['LLM_ROUTER_TOKEN', 'SECURE_LOCAL_NET'] as const;
 
 /**
  * Reads a millisecond duration from an env value.
@@ -75,24 +72,13 @@ export function listenHost(env: NodeJS.ProcessEnv = process.env): string | undef
 }
 
 /**
- * Whether `SECURE_LOCAL_NET` has turned bearer auth off for /graphql and /v1. For a trusted local network where minting and passing tokens is not worth it.
+ * The retired auth variables still set, so boot can say they are no longer read.
  *
  * @param [env] - The process environment.
- * @returns True when the variable is set to a truthy value.
+ * @returns The names of the ones set to a non-empty value (compose passes an unset variable as '').
  */
-export function authDisabledByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
-  const value = env.SECURE_LOCAL_NET;
-  return value !== undefined && TRUTHY_ENV.has(value.trim().toLowerCase());
-}
-
-/**
- * The bearer token from `LLM_ROUTER_TOKEN`. Without one, the router is open.
- *
- * @param [env] - The process environment.
- * @returns The token, or undefined when the variable is unset or empty (compose passes an unset variable as '').
- */
-export function envToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.LLM_ROUTER_TOKEN || undefined;
+export function retiredAuthVariables(env: NodeJS.ProcessEnv = process.env): string[] {
+  return RETIRED_AUTH_VARIABLES.filter((name) => (env[name] ?? '') !== '');
 }
 
 /**
@@ -113,22 +99,6 @@ export function keepAliveTimeoutMs(env: NodeJS.ProcessEnv = process.env): number
  */
 export function outboundKeepAliveTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   return envMs(env.HTTP_OUTBOUND_KEEP_ALIVE_TIMEOUT_MS, HTTP_DEFAULTS.outboundKeepAliveTimeoutMs, 1);
-}
-
-/**
- * Refuses to start with the placeholder token from `.env.example`.
- *
- * @param [env] - The process environment.
- * @throws When `LLM_ROUTER_TOKEN` is the placeholder and auth is on.
- */
-export function refusePlaceholderToken(env: NodeJS.ProcessEnv = process.env): void {
-  const isPlaceholderInUse = env.LLM_ROUTER_TOKEN === PLACEHOLDER_TOKEN && authDisabledByEnv(env) === false;
-  if (isPlaceholderInUse) {
-    throw new Error(
-      `LLM_ROUTER_TOKEN is still the placeholder "${PLACEHOLDER_TOKEN}" from .env.example. ` +
-        'Set it to a long random value (openssl rand -hex 32), or remove it to run open on a trusted network.',
-    );
-  }
 }
 
 /**

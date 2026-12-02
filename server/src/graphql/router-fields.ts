@@ -12,7 +12,6 @@ import {
   isObjectType,
   parse,
 } from 'graphql';
-import { effectiveAuth } from '../config/effective-auth.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import type { Transaction } from '../db/client.ts';
 import { poolTargets, providers, usage, workspaceMembers, workspacePools, workspaces } from '../db/schema.ts';
@@ -29,8 +28,6 @@ const ROUTER_SDL = parse(`
     uptimeSeconds: Int!
     providerCount: Int!
     workspaceCount: Int!
-    "Whether a bearer token is required. It goes once people sign in (#21)."
-    authEnabled: Boolean!
   }
   "A model an endpoint serves."
   type RoutedModel {
@@ -237,7 +234,6 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
       uptimeSeconds: Math.floor((Date.now() - startedAt.getTime()) / MS_PER_SECOND),
       providerCount,
       workspaceCount,
-      authEnabled: effectiveAuth().enabled,
     };
   };
   field(query, 'providerModels').resolve = async (
