@@ -21,7 +21,7 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | --- | --- |
 | `core/` | what every other folder reads: defaults, errors, version |
 | `config/` | env flags and the config store (the JSON files under `DATA_DIR/config`) |
-| `http/` | the Express app (`createApp`), server timeouts, graceful shutdown |
+| `http/` | the Express app (`createApp`) and server timeouts; shutdown and static files are `@cubicecho/server-kit/http` |
 | `auth/` | bearer-token and origin guards |
 | `api/` | the admin REST routes under `/api` and their error middleware |
 | `gateway/` | the `/v1` endpoints: model naming, scopes, model listing, the proxy, the pool balancer |
@@ -37,8 +37,8 @@ npm run check            # biome check --write + tsc --noEmit for all three pack
 npm test                 # vitest: server (node), app (jsdom), then the stories in Chromium
 npm run storybook        # Storybook dev server (port 6006)
 npx playwright install chromium-headless-shell   # once per machine, for the stories project
-npm run build            # shared, server (tsc), app (vite build)
-npm run start            # node server/dist/index.js, serving app/dist on port 3000
+npm run build            # app (vite build); the server runs from its TypeScript sources
+npm run start            # node server/src/index.ts, serving app/dist on port 3000
 docker compose up        # the container, with ./data mounted at /data
 ```
 
