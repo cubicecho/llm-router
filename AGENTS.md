@@ -158,7 +158,10 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
 
 - `.github/workflows/ci.yml`: check, test and build on every push and PR to `main`.
 - `.github/workflows/release.yml`: after CI passes on `main`, semantic-release
-  cuts a release and pushes the Docker image to `ghcr.io/<repo>` and Docker Hub.
+  cuts a release and pushes the Docker image to `ghcr.io/<repo>` and Docker Hub,
+  then the same image without the web UI (the Dockerfile's `headless` stage) under
+  `headless-<version>` and `headless-latest`. The default image is `FROM headless`
+  plus `app/dist`; keep it the last stage.
   Needs the repo secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
 - `.github/workflows/pages.yml`: builds `site/` and deploys it to
   <https://cubicecho.github.io/llm-router/> on pushes to `main` that touch it.
