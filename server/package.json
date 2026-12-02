@@ -7,13 +7,17 @@
     "dev": "DATA_DIR=../data PORT=3001 node --env-file-if-exists=../.env --watch src/index.ts",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "codegen": "node src/graphql/write-schema.ts"
   },
   "dependencies": {
     "@cubicecho/server-kit": "^0.8.0",
     "@llm-router/shared": "*",
+    "@vantreeseba/drizzle-graphql": "^19.1.1",
     "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.0.0",
+    "graphql": "16.13.2",
+    "graphql-yoga": "^6.1.1",
     "postgres": "^3.4.10",
     "undici": "^7.16.0",
     "zod": "^4.6.5"

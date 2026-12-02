@@ -2,6 +2,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { PoolAffinity } from '@llm-router/shared';
 import type { Request, Response } from 'express';
+import { Headers as FetchHeaders, Response as FetchResponse } from 'undici';
 import { USAGE_DEFAULTS } from '../core/defaults.ts';
 import { badInput, errorMessage, HttpError, unavailable, upstreamFailed } from '../core/errors.ts';
 import { isRecord } from '../core/is-record.ts';
@@ -338,11 +339,11 @@ async function askProvider(
  * @returns A response with the same status, headers and body.
  */
 function readResponse(upstream: UpstreamResponse, text: string): UpstreamResponse {
-  const headers = new Headers();
+  const headers = new FetchHeaders();
   upstream.headers.forEach((value, name) => {
     headers.append(name, value);
   });
-  return new Response(text, { status: upstream.status, headers });
+  return new FetchResponse(text, { status: upstream.status, headers });
 }
 
 /**
