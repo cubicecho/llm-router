@@ -101,7 +101,6 @@ describe('LLM Router', () => {
   let dataDir: string;
   let db: TestDb;
   let usage: UsageLog;
-  const token = 'test-token';
   let app: ReturnType<typeof createApp>;
   let alpha: StubProvider;
   let beta: StubProvider;
@@ -116,7 +115,6 @@ describe('LLM Router', () => {
       catalog: new ModelCatalog(fetchImpl, { modelListTimeoutMs: 500 }),
       appDistDir: path.join(dataDir, 'no-such-dist'),
     });
-  const authed = (req: request.Test) => req.set('Authorization', `Bearer ${token}`);
   const addProvider = (config: Record<string, unknown>) => saveProvider(db, providerConfigSchema.parse(config));
   const addWorkspace = (config: { name: string } & Record<string, unknown>) =>
     saveWorkspace(db, workspaceConfigSchema.parse({ slug: slugify(config.name), ...config }));
@@ -127,9 +125,9 @@ describe('LLM Router', () => {
       .update(providers)
       .set({ ...set, updatedAt: new Date() })
       .where(eq(providers.name, name));
-  /** Sends one GraphQL operation with the token. */
+  /** Sends one GraphQL operation. */
   const gql = async (query: string, variables: Record<string, unknown> = {}) =>
-    (await authed(request(app).post('/graphql')).send({ query, variables })).body;
+    (await request(app).post('/graphql').send({ query, variables })).body;
 
   beforeAll(async () => {
     db = await createTestDb();
@@ -139,9 +137,6 @@ describe('LLM Router', () => {
   beforeEach(async () => {
     await resetTestDb(db);
     usage = new UsageLog(db);
-    // Auth goes in #21; until then the environment alone decides it.
-    vi.stubEnv('LLM_ROUTER_TOKEN', token);
-    vi.stubEnv('SECURE_LOCAL_NET', undefined);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     dataDir = await mkdtemp(path.join(tmpdir(), 'llm-router-'));
@@ -156,11 +151,10 @@ describe('LLM Router', () => {
     await usage.settle();
     await rm(dataDir, { recursive: true, force: true });
     vi.restoreAllMocks();
-    vi.unstubAllEnvs();
   });
 
-  describe('auth and health', () => {
-    it('answers /healthz without a token', async () => {
+  describe('origin and health', () => {
+    it('answers /healthz', async () => {
       const res = await request(app).get('/healthz');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ ok: true, version: SERVER_VERSION });
@@ -176,30 +170,8 @@ describe('LLM Router', () => {
       expect(res.body).toEqual({ ok: false, version: SERVER_VERSION });
     });
 
-    it('requires the token on /graphql, in the { error, code } envelope', async () => {
-      const res = await request(app).post('/graphql').send({ query: '{ routerStatus { version } }' });
-      expect(res.status).toBe(401);
-      expect(res.body.code).toBe(ErrorCode.Unauthenticated);
-    });
-
-    it('requires the token on /v1 and a workspace, in the OpenAI envelope', async () => {
-      for (const url of ['/v1/models', '/w/any/v1/models']) {
-        const res = await request(app).get(url);
-        expect(res.status).toBe(401);
-        expect(res.body.error).toMatchObject({ type: 'authentication_error', code: 'invalid_api_key' });
-      }
-    });
-
-    it('requires the token on /props, in the OpenAI envelope', async () => {
-      for (const url of ['/props?model=alpha/small', '/w/any/props?model=alpha/small']) {
-        const res = await request(app).get(url);
-        expect(res.status).toBe(401);
-        expect(res.body.error).toMatchObject({ type: 'authentication_error' });
-      }
-    });
-
     it('refuses a browser origin that is not allowed on /v1', async () => {
-      const res = await authed(request(app).get('/v1/models')).set('Origin', 'https://evil.example');
+      const res = await request(app).get('/v1/models').set('Origin', 'https://evil.example');
       expect(res.status).toBe(403);
       expect(res.body.error.type).toBe('permission_error');
     });
@@ -242,10 +214,12 @@ describe('LLM Router', () => {
       await addPool({ name: 'shared', targets: [{ provider: 'alpha', model: 'small' }] });
       await addWorkspace({ name: 'Team', pools: ['shared'] });
 
-      const res = await authed(request(app).post('/w/team/v1/chat/completions')).send({
-        model: 'shared',
-        messages: [{ role: 'user', content: 'hi' }],
-      });
+      const res = await request(app)
+        .post('/w/team/v1/chat/completions')
+        .send({
+          model: 'shared',
+          messages: [{ role: 'user', content: 'hi' }],
+        });
       expect(res.status).toBe(200);
       expect(alpha.seen.at(-1)?.body).toMatchObject({ model: 'small' });
     });
@@ -258,7 +232,7 @@ describe('LLM Router', () => {
     });
 
     it('merges every enabled provider on /v1/models, with prefixed ids', async () => {
-      const res = await authed(request(app).get('/v1/models'));
+      const res = await request(app).get('/v1/models');
       expect(res.status).toBe(200);
       expect(res.body.object).toBe('list');
       expect(res.body.data.map((model: { id: string }) => model.id)).toEqual([
@@ -272,18 +246,18 @@ describe('LLM Router', () => {
 
     it('leaves a disabled provider out', async () => {
       await changeProvider('beta', { enabled: false });
-      const res = await authed(request(app).get('/v1/models'));
+      const res = await request(app).get('/v1/models');
       expect(res.body.data.map((model: { id: string }) => model.id)).not.toContain('beta/org/embed');
     });
 
     it('lists only a workspace’s members, filtered by each allowlist', async () => {
       await addWorkspace({ name: 'team', members: { alpha: { models: ['small'] }, beta: {} } });
-      const res = await authed(request(app).get('/w/team/v1/models'));
+      const res = await request(app).get('/w/team/v1/models');
       expect(res.body.data.map((model: { id: string }) => model.id)).toEqual(['alpha/small', 'beta/org/embed']);
 
-      const one = await authed(request(app).get('/w/team/v1/models/beta/org/embed'));
+      const one = await request(app).get('/w/team/v1/models/beta/org/embed');
       expect(one.body).toMatchObject({ id: 'beta/org/embed', owned_by: 'beta' });
-      const hidden = await authed(request(app).get('/w/team/v1/models/alpha/large'));
+      const hidden = await request(app).get('/w/team/v1/models/alpha/large');
       expect(hidden.status).toBe(404);
       expect(hidden.body.error.code).toBe('model_not_found');
     });
@@ -291,7 +265,7 @@ describe('LLM Router', () => {
     it('skips a member that cannot be listed, and says so on /graphql', async () => {
       await addProvider({ name: 'dead', baseUrl: 'http://127.0.0.1:1/v1' });
       await addWorkspace({ name: 'team', members: { dead: {}, beta: {} } });
-      const res = await authed(request(app).get('/w/team/v1/models'));
+      const res = await request(app).get('/w/team/v1/models');
       expect(res.status).toBe(200);
       expect(res.body.data.map((model: { id: string }) => model.id)).toEqual(['beta/org/embed']);
 
@@ -306,9 +280,9 @@ describe('LLM Router', () => {
     });
 
     it('answers 404 for an unknown or disabled workspace', async () => {
-      expect((await authed(request(app).get('/w/nope/v1/models'))).status).toBe(404);
+      expect((await request(app).get('/w/nope/v1/models')).status).toBe(404);
       await addWorkspace({ name: 'off', enabled: false });
-      const res = await authed(request(app).get('/w/off/v1/models'));
+      const res = await request(app).get('/w/off/v1/models');
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('not_found');
     });
@@ -320,11 +294,11 @@ describe('LLM Router', () => {
       );
       await saveWorkspace(db, workspaceConfigSchema.parse({ name: 'team', slug: 'team', pools: ['shared'] }));
 
-      const global = await authed(request(app).get('/v1/models'));
+      const global = await request(app).get('/v1/models');
       expect(global.body.data[0]).toEqual({ id: 'shared', object: 'model', created: 0, owned_by: 'pool' });
-      const team = await authed(request(app).get('/w/team/v1/models'));
+      const team = await request(app).get('/w/team/v1/models');
       expect(team.body.data.map((model: { id: string }) => model.id)).toEqual(['shared']);
-      const one = await authed(request(app).get('/w/team/v1/models/shared'));
+      const one = await request(app).get('/w/team/v1/models/shared');
       expect(one.body).toMatchObject({ id: 'shared', owned_by: 'pool' });
     });
 
@@ -335,16 +309,16 @@ describe('LLM Router', () => {
       );
       await changeProvider('beta', { enabled: false });
 
-      const res = await authed(request(app).get('/v1/models'));
+      const res = await request(app).get('/v1/models');
       expect(res.body.data.map((model: { id: string }) => model.id)).not.toContain('shared');
     });
 
     it('reuses a listing until the provider changes', async () => {
-      await authed(request(app).get('/v1/models'));
-      await authed(request(app).get('/v1/models'));
+      await request(app).get('/v1/models');
+      await request(app).get('/v1/models');
       expect(alpha.seen.filter((seen) => seen.path === '/v1/models')).toHaveLength(1);
       await changeProvider('alpha', { description: 'changed' });
-      await authed(request(app).get('/v1/models'));
+      await request(app).get('/v1/models');
       expect(alpha.seen.filter((seen) => seen.path === '/v1/models')).toHaveLength(2);
     });
   });
@@ -364,7 +338,7 @@ describe('LLM Router', () => {
     });
 
     it('lists a llama.cpp model with the window it is served in, and asks no other provider', async () => {
-      const res = await authed(request(app).get('/v1/models'));
+      const res = await request(app).get('/v1/models');
       const byId = new Map(res.body.data.map((model: { id: string }) => [model.id, model]));
       expect(byId.get('llama/qwen')).toMatchObject({ context_length: SERVED_WINDOW, owned_by: 'llama' });
       expect(byId.get('alpha/small')).not.toHaveProperty('context_length');
@@ -373,23 +347,23 @@ describe('LLM Router', () => {
     });
 
     it('forwards /props to the provider of the model it names, under the provider’s own id and key', async () => {
-      const res = await authed(request(app).get('/props?model=alpha/small'));
+      const res = await request(app).get('/props?model=alpha/small');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ model_alias: 'small', default_generation_settings: { n_ctx: SERVED_WINDOW } });
       expect(alpha.seen.at(-1)).toMatchObject({ path: '/props?model=small', authorization: 'Bearer sk-alpha' });
 
-      const inWorkspace = await authed(request(app).get('/w/team/props?model=alpha/small'));
+      const inWorkspace = await request(app).get('/w/team/props?model=alpha/small');
       expect(inWorkspace.body.model_alias).toBe('small');
     });
 
     it('answers /props for a model outside the scope, or none, in the OpenAI envelope', async () => {
-      const outside = await authed(request(app).get('/w/team/props?model=llama/qwen'));
+      const outside = await request(app).get('/w/team/props?model=llama/qwen');
       expect(outside.status).toBe(404);
       expect(outside.body.error.code).toBe('model_not_found');
-      const missing = await authed(request(app).get('/props'));
+      const missing = await request(app).get('/props');
       expect(missing.status).toBe(400);
       expect(missing.body.error.type).toBe('invalid_request_error');
-      const unknown = await authed(request(app).get('/w/nope/props?model=alpha/small'));
+      const unknown = await request(app).get('/w/nope/props?model=alpha/small');
       expect(unknown.status).toBe(404);
     });
   });
@@ -420,13 +394,13 @@ describe('LLM Router', () => {
         '/healthz/x',
       ];
       for (const url of cases) {
-        const res = await authed(request(app).get(url));
+        const res = await request(app).get(url);
         expect(res.status, url).toBe(404);
         expect(res.headers['content-type'], url).toContain('application/json');
       }
-      const workspaceMiss = await authed(request(app).post('/w/team/nope'));
+      const workspaceMiss = await request(app).post('/w/team/nope');
       expect(workspaceMiss.body.error).toMatchObject({ type: 'invalid_request_error', code: 'not_found' });
-      const graphqlMiss = await authed(request(app).get('/graphql/nope'));
+      const graphqlMiss = await request(app).get('/graphql/nope');
       expect(graphqlMiss.body.code).toBe(ErrorCode.NotFound);
     });
   });
@@ -439,10 +413,12 @@ describe('LLM Router', () => {
     });
 
     it('forwards a chat completion with the upstream id and the provider key', async () => {
-      const res = await authed(request(app).post('/v1/chat/completions?trace=1')).send({
-        model: 'alpha/large',
-        messages: [{ role: 'user', content: 'hi' }],
-      });
+      const res = await request(app)
+        .post('/v1/chat/completions?trace=1')
+        .send({
+          model: 'alpha/large',
+          messages: [{ role: 'user', content: 'hi' }],
+        });
       expect(res.status).toBe(200);
       expect(res.body.model).toBe('large');
       const sent = alpha.seen.at(-1);
@@ -451,7 +427,7 @@ describe('LLM Router', () => {
     });
 
     it('passes a stream through', async () => {
-      const res = await authed(request(app).post('/w/team/v1/chat/completions')).send({
+      const res = await request(app).post('/w/team/v1/chat/completions').send({
         model: 'alpha/small',
         stream: true,
       });
@@ -466,17 +442,19 @@ describe('LLM Router', () => {
     });
 
     it('leaves a stream’s usage choice alone when the client made one', async () => {
-      const res = await authed(request(app).post('/v1/chat/completions')).send({
-        model: 'alpha/small',
-        stream: true,
-        stream_options: { include_usage: false },
-      });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'alpha/small',
+          stream: true,
+          stream_options: { include_usage: false },
+        });
       expect(res.text).toBe('data: {"model":"small","delta":"a"}\n\ndata: [DONE]\n\n');
       expect(alpha.seen.at(-1)?.body).toMatchObject({ stream_options: { include_usage: false } });
     });
 
     it('passes a provider’s own error through untouched', async () => {
-      const res = await authed(request(app).post('/w/team/v1/chat/completions')).send({ model: 'alpha/broken' });
+      const res = await request(app).post('/w/team/v1/chat/completions').send({ model: 'alpha/broken' });
       expect(res.status).toBe(429);
       expect(res.body.error).toMatchObject({ message: 'slow down', type: 'rate_limit_error' });
     });
@@ -489,17 +467,18 @@ describe('LLM Router', () => {
         { url: '/w/team/v1/chat/completions', model: 'beta/org/embed' },
       ];
       for (const { url, model } of cases) {
-        const res = await authed(request(app).post(url)).send({ model });
+        const res = await request(app).post(url).send({ model });
         expect(res.status).toBe(404);
         expect(res.body.error).toMatchObject({ type: 'invalid_request_error', code: 'model_not_found' });
       }
     });
 
     it('answers 400 for a body without a model, and for malformed JSON', async () => {
-      const missing = await authed(request(app).post('/v1/chat/completions')).send({ messages: [] });
+      const missing = await request(app).post('/v1/chat/completions').send({ messages: [] });
       expect(missing.status).toBe(400);
       expect(missing.body.error.type).toBe('invalid_request_error');
-      const malformed = await authed(request(app).post('/v1/chat/completions'))
+      const malformed = await request(app)
+        .post('/v1/chat/completions')
         .set('Content-Type', 'application/json')
         .send('{nope');
       expect(malformed.status).toBe(400);
@@ -508,7 +487,7 @@ describe('LLM Router', () => {
 
     it('answers 502 when the provider cannot be reached', async () => {
       await addProvider({ name: 'dead', baseUrl: 'http://127.0.0.1:1/v1' });
-      const res = await authed(request(app).post('/v1/chat/completions')).send({ model: 'dead/x' });
+      const res = await request(app).post('/v1/chat/completions').send({ model: 'dead/x' });
       expect(res.status).toBe(502);
       expect(res.body.error).toMatchObject({ type: 'api_error', code: 'upstream_failed' });
     });
@@ -518,13 +497,13 @@ describe('LLM Router', () => {
         new Promise((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
         });
-      const res = await authed(request(build(never, 30)).post('/v1/chat/completions')).send({ model: 'alpha/small' });
+      const res = await request(build(never, 30)).post('/v1/chat/completions').send({ model: 'alpha/small' });
       expect(res.status).toBe(504);
       expect(res.body.error.code).toBe('upstream_timeout');
     });
 
     it('answers 404 for a GET it does not serve', async () => {
-      const res = await authed(request(app).get('/v1/files'));
+      const res = await request(app).get('/v1/files');
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('not_found');
     });
@@ -532,7 +511,9 @@ describe('LLM Router', () => {
 
   describe('usage', () => {
     const chat = (model: string, extra: Record<string, unknown> = {}, base = '/v1') =>
-      authed(request(app).post(`${base}/chat/completions`)).send({ model, ...extra });
+      request(app)
+        .post(`${base}/chat/completions`)
+        .send({ model, ...extra });
     const getUsage = async () => {
       await usage.settle();
       return readUsage(db);
@@ -553,7 +534,7 @@ describe('LLM Router', () => {
       await chat('alpha/large');
       await chat('alpha/large');
       await chat('alpha/small', { stream: true });
-      await authed(request(app).post('/v1/embeddings')).send({ model: 'beta/org/embed', input: 'x' });
+      await request(app).post('/v1/embeddings').send({ model: 'beta/org/embed', input: 'x' });
       const day = localDay(new Date());
 
       expect(await getUsage()).toEqual({
@@ -636,12 +617,6 @@ describe('LLM Router', () => {
       const reset = await gql('mutation { resetUsage }');
       expect(reset.data.resetUsage).toBe(true);
       expect(await getUsage()).toEqual(NOTHING);
-    });
-
-    it('requires the token to read and to reset', async () => {
-      for (const query of ['{ usageReport { providers { name } } }', 'mutation { resetUsage }']) {
-        expect((await request(app).post('/graphql').send({ query })).status).toBe(401);
-      }
     });
   });
 });

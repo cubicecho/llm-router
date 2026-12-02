@@ -3,16 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../../core/defaults.ts';
 import {
   allowedOrigins,
-  authDisabledByEnv,
   databaseUrl,
   dataDir,
-  envToken,
   keepAliveTimeoutMs,
   listenHost,
   listenPort,
   outboundKeepAliveTimeoutMs,
-  refusePlaceholderToken,
   responseTimeoutMs,
+  retiredAuthVariables,
 } from '../env.ts';
 
 describe('dataDir', () => {
@@ -48,26 +46,18 @@ describe('listenHost', () => {
   });
 });
 
-describe('authDisabledByEnv', () => {
-  it('is true for a truthy SECURE_LOCAL_NET, in any case and with spaces around it', () => {
-    for (const SECURE_LOCAL_NET of ['1', 'true', 'YES', ' on ']) {
-      expect(authDisabledByEnv({ SECURE_LOCAL_NET })).toBe(true);
-    }
+describe('retiredAuthVariables', () => {
+  it('names LLM_ROUTER_TOKEN and SECURE_LOCAL_NET when they are set', () => {
+    expect(retiredAuthVariables({ LLM_ROUTER_TOKEN: 'secret', SECURE_LOCAL_NET: '1' })).toEqual([
+      'LLM_ROUTER_TOKEN',
+      'SECURE_LOCAL_NET',
+    ]);
+    expect(retiredAuthVariables({ SECURE_LOCAL_NET: '0' })).toEqual(['SECURE_LOCAL_NET']);
   });
 
-  it('is false when it is unset or anything else', () => {
-    expect(authDisabledByEnv({})).toBe(false);
-    for (const SECURE_LOCAL_NET of ['', '0', 'false', 'no', 'maybe']) {
-      expect(authDisabledByEnv({ SECURE_LOCAL_NET })).toBe(false);
-    }
-  });
-});
-
-describe('envToken', () => {
-  it('is LLM_ROUTER_TOKEN, and undefined when that is unset or empty', () => {
-    expect(envToken({ LLM_ROUTER_TOKEN: 'secret' })).toBe('secret');
-    expect(envToken({ LLM_ROUTER_TOKEN: '' })).toBeUndefined();
-    expect(envToken({})).toBeUndefined();
+  it('is empty when they are unset or empty', () => {
+    expect(retiredAuthVariables({})).toEqual([]);
+    expect(retiredAuthVariables({ LLM_ROUTER_TOKEN: '', SECURE_LOCAL_NET: '' })).toEqual([]);
   });
 });
 
@@ -95,21 +85,6 @@ describe('outboundKeepAliveTimeoutMs', () => {
         HTTP_DEFAULTS.outboundKeepAliveTimeoutMs,
       );
     }
-  });
-});
-
-describe('refusePlaceholderToken', () => {
-  it('refuses the placeholder token from .env.example', () => {
-    expect(() => refusePlaceholderToken({ LLM_ROUTER_TOKEN: 'change-me' })).toThrow('placeholder');
-  });
-
-  it('lets the placeholder through when auth is off anyway', () => {
-    expect(() => refusePlaceholderToken({ LLM_ROUTER_TOKEN: 'change-me', SECURE_LOCAL_NET: '1' })).not.toThrow();
-  });
-
-  it('lets any other token, or none, through', () => {
-    expect(() => refusePlaceholderToken({ LLM_ROUTER_TOKEN: 'long-random-value' })).not.toThrow();
-    expect(() => refusePlaceholderToken({})).not.toThrow();
   });
 });
 

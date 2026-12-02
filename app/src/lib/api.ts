@@ -42,7 +42,6 @@ import {
   type WorkspaceFieldsFragment,
   type WorkspaceRowFieldsFragment,
 } from '@/__generated__/graphql';
-import { getToken, requireAuth } from './auth.ts';
 import { PAGE_DEFAULTS } from './defaults.ts';
 
 // The UI's one client: every read and write goes through /graphql with a typed document, and reaches the components
@@ -131,23 +130,10 @@ function notFoundError(what: string, name: string): ApiRequestError {
  *
  * @param body - The JSON body: the query, its variables and its operation's name.
  * @returns The 2xx response, body unread. Throws `ApiRequestError` on any other status.
- *
- * @remarks
- * Adds the stored bearer token when there is one. A 401 raises the needs-auth flag before it throws.
  */
 async function send(body: unknown): Promise<Response> {
-  const headers: Record<string, string> = { 'Content-Type': JSON_CONTENT_TYPE };
-  const token = getToken();
-  const hasToken = token !== null && token !== '';
-  if (hasToken) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
+  const headers = { 'Content-Type': JSON_CONTENT_TYPE };
   const response = await fetch(GRAPHQL_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body) });
-
-  if (response.status === HttpStatus.Unauthorized) {
-    requireAuth();
-  }
 
   const requestFailed = response.ok === false;
   if (requestFailed) {
@@ -194,9 +180,9 @@ function operationNameOf(document: DocumentNode): string | undefined {
  * @returns The answer's `data`.
  *
  * @remarks
- * Throws `ApiRequestError` with the first error's message, `extensions.code` and `extensions.detail`; an
- * UNAUTHENTICATED error raises the needs-auth flag, as a 401 does. A 2xx answer that is not JSON, such as a proxy's
- * HTML page, or that holds neither data nor errors, throws an `Error` naming the operation.
+ * Throws `ApiRequestError` with the first error's message, `extensions.code` and `extensions.detail`. A 2xx answer
+ * that is not JSON, such as a proxy's HTML page, or that holds neither data nor errors, throws an `Error` naming the
+ * operation.
  */
 async function request<TResult, TVariables>(
   document: TypedDocumentNode<TResult, TVariables>,
@@ -212,9 +198,6 @@ async function request<TResult, TVariables>(
   const [first] = answer.errors ?? [];
   if (first !== undefined) {
     const code = codeOf(first.extensions?.code);
-    if (code === ErrorCode.Unauthenticated) {
-      requireAuth();
-    }
     const detail = typeof first.extensions?.detail === 'string' ? first.extensions.detail : undefined;
     throw new ApiRequestError(response.status, first.message, { code, detail });
   }
@@ -504,7 +487,6 @@ const RouterStatusQueryDocument = graphql(`
       uptimeSeconds
       providerCount
       workspaceCount
-      authEnabled
     }
   }
 `);
@@ -512,7 +494,7 @@ const RouterStatusQueryDocument = graphql(`
 /**
  * Reads the router's own status.
  *
- * @returns Version, uptime, provider and workspace counts, and whether auth is on.
+ * @returns Version, uptime, and provider and workspace counts.
  */
 export async function getStatus(): Promise<RouterStatus> {
   return (await request(RouterStatusQueryDocument, {})).routerStatus;

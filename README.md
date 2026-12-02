@@ -19,14 +19,14 @@ The router keeps everything in Postgres 18 or later. From source, with Node 26:
 
 ```bash
 npm install
-cp .env.example .env # then change LLM_ROUTER_TOKEN, or remove it
+cp .env.example .env
 npm run db:up        # a local Postgres, in Docker
 npm run dev          # UI on http://localhost:3000
 ```
 
-Set `LLM_ROUTER_TOKEN` to require a bearer token. **Without one the router is
-open**: anyone who can reach its port can use your providers and change them, so
-run it on a network you trust.
+**2.0 has no auth.** Anyone who can reach its port can use your providers and
+change them, so run it on a network you trust. Sign-in and API keys come back
+in [#21](https://github.com/cubicecho/llm-router/issues/21).
 
 With Docker:
 
@@ -50,12 +50,11 @@ Then, in the UI:
 | | |
 | --- | --- |
 | Base URL | `http://<host>:3000/w/<slug>/v1` for a workspace, `http://<host>:3000/v1` for every enabled provider |
-| API key | the router's token |
+| API key | any value, e.g. `unused`: the router does not check it yet, but most OpenAI SDKs refuse an empty one |
 | Model | `<provider>/<model>`, e.g. `ollama/qwen3:32b`, or a pool's name, e.g. `qwen3` |
 
 ```bash
 curl http://localhost:3000/w/research/v1/chat/completions \
-  -H "Authorization: Bearer $LLM_ROUTER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model": "ollama/qwen3:32b", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
@@ -63,7 +62,7 @@ curl http://localhost:3000/w/research/v1/chat/completions \
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:3000/w/research/v1", api_key="<router token>")
+client = OpenAI(base_url="http://localhost:3000/w/research/v1", api_key="unused")
 client.chat.completions.create(model="ollama/qwen3:32b", messages=[{"role": "user", "content": "Hello"}])
 ```
 
@@ -71,7 +70,7 @@ client.chat.completions.create(model="ollama/qwen3:32b", messages=[{"role": "use
 
 | Path | Does |
 | --- | --- |
-| `GET /healthz` | `{ ok, version }`, no token needed |
+| `GET /healthz` | `{ ok, version }` |
 | `GET /v1/models`, `GET /v1/models/<id>` | every enabled pool, then the models of every enabled provider |
 | `POST /v1/<anything>` | forwards a JSON request to the provider named in `model`, or to one target of the pool it names |
 | `/w/<slug>/v1/...` | the same, limited to one workspace's members, their allowed models and its pools |
@@ -136,8 +135,6 @@ UI. Everything else is an environment variable, read at start:
 | --- | --- |
 | `DATABASE_URL` | where Postgres is; required |
 | `DB_CONNECT_TIMEOUT_MS` | how long the start waits for Postgres (default 60000) |
-| `LLM_ROUTER_TOKEN` | the bearer token; without one the router is open |
-| `SECURE_LOCAL_NET` | `true` disables the token entirely |
 | `DATA_DIR` | where a 1.x router's files are, to import (default `./data`) |
 | `PORT`, `HOST` | the port (default 3000) and interface (default all) |
 | `RESPONSE_TIMEOUT_MS` | how long a provider may take to start answering (default 600000) |
@@ -151,8 +148,13 @@ database, it imports `config/` and `usage.json` once, and renames them
 `config.imported` and `usage.json.imported`. Those still hold your API keys in
 plaintext, so delete them once you have checked the import.
 
-Settings are not imported: the log names each variable to set. The token in
-`settings.json` is not used any more, so set `LLM_ROUTER_TOKEN` to keep one.
+Settings are not imported: the log names each variable to set. **2.0 has no
+auth**: the token in `settings.json`, `LLM_ROUTER_TOKEN` and `SECURE_LOCAL_NET`
+are not read any more (the log says so when either variable is still set), and
+nothing replaces them. Anyone who can reach the port can use and change the
+router, so run it on a network you trust until
+[#21](https://github.com/cubicecho/llm-router/issues/21) brings sign-in and API
+keys.
 
 ### Secrets
 
@@ -206,9 +208,11 @@ so put credentials in the API key field.
 - **Workspaces choose, they do not configure.** A workspace is a set of
   providers and, per provider, an optional allowlist of models. Keys and URLs
   belong to the provider.
-- **One operator token** guards `/graphql` and every `/v1`. There are no
-  per-workspace keys, so a workspace limits what a client is offered, not what
-  a holder of the token may reach.
+- **No auth yet.** `/graphql` and every `/v1` are open to anyone who can reach
+  the port; only the origin guard refuses a browser page from another site
+  (DNS rebinding). A workspace limits what a client is offered, not what it may
+  reach. Sign-in and API keys come in
+  [#21](https://github.com/cubicecho/llm-router/issues/21).
 - **A provider that cannot be listed is skipped,** not fatal: `/models` answers
   with what the others list, and the failure is logged and shown in the UI.
   Listings are cached for a minute.

@@ -1,7 +1,7 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, routerStatus } from '@/storybook/fixtures';
+import { appRoutes } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 
 const STATUS_ROUTE = 'RouterStatus';
@@ -19,20 +19,9 @@ export const ShowsTheRouter: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
     await expect(await canvas.findByText('0.1.0')).toBeVisible();
-    await expect(canvas.getByText('enabled')).toBeVisible();
     await expect(canvas.getByRole('heading', { name: 'Appearance' })).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'Settings', current: 'page' })).toBeVisible();
     await expect(canvasElement.ownerDocument.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
-  },
-};
-
-export const WithAuthOff: Story = {
-  parameters: {
-    api: appRoutes({ status: routerStatus({ authEnabled: false }) }),
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByText('disabled')).toBeVisible();
   },
 };
 

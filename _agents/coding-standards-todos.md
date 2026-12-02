@@ -72,7 +72,7 @@ and 203 tests. One earlier run failed when Chromium closed mid-run on
 | T13 | Test [readability] | Asserts the error code and detail for a validation failure instead of the message text. | wording can change freely | — | open |
 | T14 | Test [readability] | Leaves usage arithmetic to the usage store test and has the app test check only the wiring. | a shape change breaks one file | — | open |
 | T15 | Test [readability] | Moves the day tests into their own file with one `describe` per function. | titles match contents | — | open |
-| T16 | Test [readability] | Replaces two `as string` casts on a nullable token with a helper that throws on null. | P17 | — | open |
+| T16 | Test [readability] | Replaces two `as string` casts on a nullable token with a helper that throws on null. | P17 | — | dropped: 2.0 has no token |
 | T17 | Test [sweep] | Builds story route keys from one table instead of redeclaring them per story file under clashing names. | P14, P25 | — | open |
 | T18 | Test [sweep] | Shares the story helpers repeated inline: the no-horizontal-scroll check (8), the frame decorator (4), the unreachable-listing fixture (5 files). | removes copies | — | open |
 | T19 | Test [consistency] | Has stories import the labels and defaults they copy today. | P14 | — | open |

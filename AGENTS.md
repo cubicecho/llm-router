@@ -23,7 +23,7 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | `config/` | env flags, the config shapes written to the tables, and the one-off import of 1.x files |
 | `db/` | the Postgres tables (one file each in `tables/`) their relations, and the client |
 | `http/` | the Express app (`createApp`), its JSON error middleware and server timeouts; shutdown and static files are `@cubicecho/server-kit/http` |
-| `auth/` | bearer-token and origin guards |
+| `auth/` | origin guard |
 | `graphql/` | `/graphql`: the schema generated from the tables, the router's own fields (`router-fields.ts`), write checks and error mapping |
 | `gateway/` | the `/v1` endpoints: model naming, scopes, model listing, the proxy, the pool balancer |
 | `usage/` | request and token counts: reading them out of responses, writing a row per request, summing them up |
@@ -69,11 +69,16 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   keep it passing. `headers` are not secret and are returned.
 - **GraphQL errors, and OpenAI's envelope.** `/graphql` answers its refusals as
   GraphQL errors with `extensions.code` (`BAD_USER_INPUT`, `CONFLICT`,
-  `NOT_FOUND`, ...); its door's 401 and a JSON 404 under a backend prefix are
-  `{ error, code, detail? }` (`shared/src/wire.ts`, `http/error-middleware.ts`).
+  `NOT_FOUND`, ...); its origin guard's 403 and a JSON 404 under a backend prefix
+  are `{ error, code, detail? }` (`shared/src/wire.ts`, `http/error-middleware.ts`).
   Everything under `/v1` answers OpenAI's `{ error: { message, type, code } }`
-  (`gateway/openai-error.ts`), including the auth and origin refusals, so client
-  SDKs report them properly.
+  (`gateway/openai-error.ts`), including the origin refusal, so client SDKs
+  report it properly.
+- **There is no auth until #21.** Anyone who can reach the port can use and
+  change the router; the only guard is the origin check (`auth/middleware.ts`)
+  against DNS rebinding on `/graphql`, `/v1`, `/w/<slug>/v1` and the two `/props`.
+  `LLM_ROUTER_TOKEN` and `SECURE_LOCAL_NET` are not read; boot warns when they
+  are set. `ErrorCode.Unauthenticated` and its OpenAI mapping stay for #21.
 - **A model id splits at its first `/`.** Provider names cannot contain `/`
   (`providerNameSchema`), upstream ids can (`openrouter/anthropic/claude-opus-5-5`).
 - **A model id without `/` names a pool.** `routeBody` hands it to the

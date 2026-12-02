@@ -5,8 +5,6 @@ import { PAGE_BODY_CLASS } from '@/components/layouts/page-body';
 import { LoadState } from '@/components/load-state';
 import { PageLayout } from '@/components/page-layout';
 import { PropertyList, PropertyRow } from '@/components/property-list';
-import { Badge } from '@/components/ui/badge';
-import { Code } from '@/components/ui/code';
 import { Trash2 } from '@/components/ui/icons';
 import { ThemePicker } from '@/components/ui/theme-picker';
 import { formatDuration } from '@/lib/format';
@@ -48,7 +46,7 @@ function SettingsPage() {
             title="Router"
             contentSlot={
               <>
-                <LoadState query={status} what="status" record={data} notFoundLabel="No status" level={3} rows={5} />
+                <LoadState query={status} what="status" record={data} notFoundLabel="No status" level={3} rows={4} />
                 {data && (
                   <PropertyList
                     contentSlot={
@@ -57,23 +55,6 @@ function SettingsPage() {
                         <PropertyRow label="Uptime" value={formatDuration(data.uptimeSeconds)} />
                         <PropertyRow label="Providers" value={String(data.providerCount)} />
                         <PropertyRow label="Workspaces" value={String(data.workspaceCount)} />
-                        <PropertyRow
-                          label="Auth"
-                          value={
-                            data.authEnabled ? (
-                              <Badge variant="positive">enabled</Badge>
-                            ) : (
-                              <Badge variant="warning">disabled</Badge>
-                            )
-                          }
-                          hint={
-                            <>
-                              The bearer token is set with the <Code>LLM_ROUTER_TOKEN</Code> environment variable. It
-                              protects <Code>/graphql</Code> and every <Code>/v1</Code>, and is what a client sends as
-                              its OpenAI API key.
-                            </>
-                          }
-                        />
                       </>
                     }
                   />

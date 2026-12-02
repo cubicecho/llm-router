@@ -44,11 +44,9 @@ describe('/graphql', () => {
 
   beforeEach(async () => {
     await resetTestDb(db);
-    vi.stubEnv('LLM_ROUTER_TOKEN', '');
     app = createApp({ db, fetch, appDistDir: '/nonexistent' });
   });
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -177,30 +175,16 @@ describe('/graphql', () => {
   it('answers the router status and a provider’s models', async () => {
     const alpha = await addProvider('alpha');
     const { routerStatus, providerModels } = await ok(
-      `query($id: UUID!) { routerStatus { providerCount authEnabled } providerModels(id: $id) { models { id } } }`,
+      `query($id: UUID!) { routerStatus { providerCount } providerModels(id: $id) { models { id } } }`,
       { id: alpha },
     );
-    expect(routerStatus).toEqual({ providerCount: 1, authEnabled: false });
+    expect(routerStatus).toEqual({ providerCount: 1 });
     expect(providerModels.models).toEqual([{ id: 'alpha/small' }, { id: 'alpha/large' }]);
   });
 
   it('refuses a list past the page-size cap', async () => {
     const answer = await run(`{ providers(limit: ${OPERATION_LIMIT_DEFAULTS.maxPageSize + 1}) { id } }`);
     expect(answer.errors).toBeDefined();
-  });
-
-  it('needs the token when one is set, in the { error, code } envelope', async () => {
-    vi.stubEnv('LLM_ROUTER_TOKEN', 'test-token');
-    for (const query of ['{ routerStatus { version } }', '{ usageReport { providers { name } } }']) {
-      const refused = await request(app).post('/graphql').send({ query });
-      expect(refused.status).toBe(401);
-      expect(refused.body.code).toBe('UNAUTHENTICATED');
-    }
-    const allowed = await request(app)
-      .post('/graphql')
-      .set('Authorization', 'Bearer test-token')
-      .send({ query: '{ routerStatus { version } }' });
-    expect(allowed.body.data.routerStatus.version).toEqual(expect.any(String));
   });
 
   it('names a pool’s strategy and affinity in constant case, and stores the shared values', async () => {

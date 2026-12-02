@@ -3,7 +3,6 @@ import { buildSchema, graphql } from 'graphql';
 import { fn } from 'storybook/test';
 import schemaSdl from '@/__generated__/schema.graphql?raw';
 import { GRAPHQL_ENDPOINT, JSON_CONTENT_TYPE } from '@/lib/api';
-import { resetAuth } from '@/lib/auth';
 
 /** The schema /graphql serves, as codegen printed it. Every mocked answer is run through it. */
 const schema = buildSchema(schemaSdl);
@@ -22,7 +21,7 @@ class MockApiError {
   /**
    * Pairs a status with the error to answer with.
    *
-   * @param status - A 401 is /graphql's door refusing the token; any other status answers 200 with the error.
+   * @param status - A 401 is refused before any operation runs; any other status answers 200 with the error.
    * @param body - The error envelope: its `error` and `code` become a GraphQL error's message and `extensions.code`.
    */
   constructor(status: HttpStatus, body: ApiError) {
@@ -51,7 +50,7 @@ export const apiRequest = fn<(key: string, body: unknown) => void>();
  * Builds a failed answer for a mocked operation.
  *
  * @param status - The HTTP status of the failure. The operation answers 200 with the error in `errors`, except for a
- * 401, which /graphql's door sends before any operation runs.
+ * 401, which is refused before any operation runs.
  * @param code - The error code.
  * @param error - The message.
  * @param [detail] - The longer explanation; left off when empty.
@@ -124,7 +123,7 @@ async function answerOperation(body: GraphQLRequestBody, answer: unknown): Promi
  * Replaces `fetch` with a story's server for the length of one story.
  *
  * @param [routes] - The story's `parameters.api`.
- * @returns The cleanup that puts the real `fetch` back and forgets any auth state.
+ * @returns The cleanup that puts the real `fetch` back.
  *
  * @remarks
  * An operation with no answer fails and is logged, so a story that forgot one fails where it is read. A request to any
@@ -164,7 +163,5 @@ export function installApiMock(routes: ApiRoutes = {}): () => void {
 
   return () => {
     window.fetch = realFetch;
-    // A 401 in one story must not leave the next one behind the token screen.
-    resetAuth();
   };
 }

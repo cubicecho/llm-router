@@ -1,27 +1,6 @@
-import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { getToken, unlock } from '@/lib/auth';
-import { appRoutes, routerStatus } from '@/storybook/fixtures';
-import { type ApiRoutes, apiError } from '@/storybook/mock-api';
-
-const TOKEN = 'correct-token';
-const LOCK_LABEL = 'Lock (forget the stored token)';
-
-/** A router with auth on: every route answers 401 until the stored token is the right one. */
-function lockedRoutes(): ApiRoutes {
-  const open: ApiRoutes = appRoutes();
-  const locked: ApiRoutes = {};
-  for (const [key, answer] of Object.entries(open)) {
-    locked[key] = (request: unknown) => {
-      if (getToken() !== TOKEN) {
-        return apiError(HttpStatus.Unauthorized, ErrorCode.Unauthenticated, 'Token required');
-      }
-      return typeof answer === 'function' ? answer(request) : answer;
-    };
-  }
-  return locked;
-}
+import { appRoutes } from '@/storybook/fixtures';
 
 const meta = {
   title: 'routes/root',
@@ -45,18 +24,6 @@ export const ShowsTheAppFrame: Story = {
   },
 };
 
-export const WithAuthOffThereIsNoTokenToForget: Story = {
-  parameters: { api: appRoutes({ status: routerStatus({ authEnabled: false }) }) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole('heading', { name: 'Providers' })).toBeVisible();
-    await waitFor(() =>
-      expect(canvas.getAllByText('2 providers · 1 workspace').some((line) => line.checkVisibility())).toBe(true),
-    );
-    await expect(canvas.queryByRole('button', { name: LOCK_LABEL })).not.toBeInTheDocument();
-  },
-};
-
 export const NavigatesWithTheSidebar: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -69,36 +36,5 @@ export const NavigatesWithTheSidebar: Story = {
     await userEvent.click(canvas.getByRole('link', { name: 'Settings' }));
     await expect(await canvas.findByRole('heading', { name: 'Settings' })).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'Settings', current: 'page' })).toBeVisible();
-  },
-};
-
-export const AsksForTheTokenAndUnlocks: Story = {
-  parameters: { api: lockedRoutes() },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole('heading', { name: 'Authentication required' })).toBeVisible();
-    await expect(canvas.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
-
-    await userEvent.type(canvas.getByLabelText('Token'), TOKEN);
-    await userEvent.click(canvas.getByRole('button', { name: 'Unlock' }));
-    await expect(await canvas.findByRole('heading', { name: 'Providers' })).toBeVisible();
-    await expect(await canvas.findByText('Ollama')).toBeVisible();
-  },
-};
-
-export const LocksAgain: Story = {
-  parameters: { api: lockedRoutes() },
-  beforeEach: () => {
-    unlock(TOKEN);
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const [lock] = await canvas.findAllByRole('button', { name: LOCK_LABEL });
-    if (lock === undefined) {
-      throw new Error('The frame shows no lock button');
-    }
-    await userEvent.click(lock);
-    await expect(await canvas.findByRole('heading', { name: 'Authentication required' })).toBeVisible();
-    await expect(getToken()).toBeNull();
   },
 };

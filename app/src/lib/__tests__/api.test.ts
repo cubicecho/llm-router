@@ -1,7 +1,6 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, getProvider, getStatus, isCallerError } from '../api.ts';
-import { getNeedsAuth, resetAuth } from '../auth.ts';
 
 /** Answers every fetch with one fixed response. */
 function answerWith(response: Response): void {
@@ -14,7 +13,6 @@ function answerWith(response: Response): void {
 describe('request', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    resetAuth();
   });
 
   it('names the operation when a 2xx answer is not JSON', async () => {
@@ -39,11 +37,14 @@ describe('request', () => {
     expect(isCallerError(thrown)).toBe(true);
   });
 
-  it('raises the needs-auth flag on a 401', async () => {
-    answerWith(Response.json({ error: 'Token required', code: ErrorCode.Unauthenticated }, { status: 401 }));
+  it('throws a 401 as an ApiRequestError like any other', async () => {
+    const body = { error: 'Unauthorized', code: ErrorCode.Unauthenticated };
+    answerWith(Response.json(body, { status: HttpStatus.Unauthorized }));
 
-    await expect(getStatus()).rejects.toMatchObject({ status: HttpStatus.Unauthorized });
-    expect(getNeedsAuth()).toBe(true);
+    const thrown = await getStatus().catch((caught: unknown) => caught);
+    expect(thrown).toBeInstanceOf(ApiRequestError);
+    expect(thrown).toMatchObject({ status: HttpStatus.Unauthorized, code: ErrorCode.Unauthenticated });
+    expect(isCallerError(thrown)).toBe(true);
   });
 
   it('answers NOT_FOUND for a name no row has', async () => {
