@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/alert';
 import { FormElement } from '@/components/ui/form-element';
 import { unsavedChangesOf, useServerError } from '@/lib/form-dialog';
 import { formatKeyValueLines, parseKeyValueLines } from '@/lib/key-value';
+import { NAME_RULE_MESSAGE } from '@/lib/name-rule';
 import { useCreateProvider, useUpdateProvider } from '@/lib/queries';
 import { useSuccessToast } from '@/lib/toast';
 
@@ -112,9 +113,7 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
               description="The prefix of this provider's model ids. Lowercase letters, digits, dots, dashes and underscores."
               validators={{
                 onChange: ({ value }) =>
-                  providerNameSchema.safeParse(value.trim()).success
-                    ? undefined
-                    : 'Use lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit',
+                  providerNameSchema.safeParse(value.trim()).success ? undefined : NAME_RULE_MESSAGE,
               }}
             />
           )}

@@ -13,6 +13,7 @@ import { FormDialogFooter } from '@/components/layouts/form-dialog-footer';
 import { Alert } from '@/components/ui/alert';
 import { FormElement } from '@/components/ui/form-element';
 import { unsavedChangesOf, useServerError } from '@/lib/form-dialog';
+import { NAME_RULE_MESSAGE } from '@/lib/name-rule';
 import { useCreatePool, useUpdatePool } from '@/lib/queries';
 import { useSuccessToast } from '@/lib/toast';
 import { AFFINITY_TEXT, STRATEGY_TEXT } from './pool-text.ts';
@@ -133,10 +134,7 @@ export function PoolDialog({ open, onOpenChange, pool }: PoolDialogProps) {
               className="font-mono"
               description="The model id clients ask for. It cannot hold a slash, and cannot be changed later."
               validators={{
-                onChange: ({ value }) =>
-                  poolNameSchema.safeParse(value).success
-                    ? undefined
-                    : 'Use lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit',
+                onChange: ({ value }) => (poolNameSchema.safeParse(value).success ? undefined : NAME_RULE_MESSAGE),
               }}
             />
           )}

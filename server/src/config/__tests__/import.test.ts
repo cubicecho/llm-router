@@ -7,7 +7,7 @@ import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__
 import { providers } from '../../db/schema.ts';
 import { readUsage } from '../../usage/summary.ts';
 import { importFiles } from '../import.ts';
-import { readPools, readProviders, readWorkspaces } from '../reads.ts';
+import { readPools, readProviders, readWorkspaces } from './read-config.ts';
 
 describe('importFiles', () => {
   let db: TestDb;

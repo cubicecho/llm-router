@@ -5,7 +5,7 @@ import { routerStatus } from '@/storybook/fixtures';
 import { pending } from '@/storybook/mock-api';
 import { ConnectCard } from './connect-card.tsx';
 
-const STATUS = 'GET /api/status';
+const STATUS = 'RouterStatus';
 const TOKEN = 'story-token-123';
 
 /** Signs the story in before it renders, as a browser that already holds the token. */
@@ -21,7 +21,7 @@ const meta = {
     model: 'ollama/qwen3:32b',
     description: "Point any OpenAI client at this workspace's base URL.",
   },
-  parameters: { api: { [STATUS]: routerStatus({ authEnabled: true }) } },
+  parameters: { api: { [STATUS]: { routerStatus: routerStatus({ authEnabled: true }) } } },
   decorators: [
     (Story) => (
       <div className="max-w-3xl p-6">
@@ -48,7 +48,7 @@ export const ShowsTheBaseUrlAndASnippetPerClient: Story = {
 };
 
 export const WithAuthOffNeedsNoToken: Story = {
-  parameters: { api: { [STATUS]: routerStatus({ authEnabled: false }) } },
+  parameters: { api: { [STATUS]: { routerStatus: routerStatus({ authEnabled: false }) } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText(/OPENAI_API_KEY="unused"/)).toBeVisible();

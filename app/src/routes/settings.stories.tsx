@@ -4,8 +4,8 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { appRoutes, routerStatus } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 
-const STATUS_ROUTE = 'GET /api/status';
-const RESET_USAGE_ROUTE = 'DELETE /api/usage';
+const STATUS_ROUTE = 'RouterStatus';
+const RESET_USAGE_ROUTE = 'ResetUsage';
 
 const meta = {
   title: 'routes/settings',
@@ -28,10 +28,7 @@ export const ShowsTheRouter: Story = {
 
 export const WithAuthOff: Story = {
   parameters: {
-    api: {
-      ...appRoutes(),
-      [STATUS_ROUTE]: routerStatus({ authEnabled: false }),
-    },
+    api: appRoutes({ status: routerStatus({ authEnabled: false }) }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -64,7 +61,7 @@ export const WhenTheStatusFails: Story = {
 };
 
 export const ResetsTheUsageCounts: Story = {
-  parameters: { api: { ...appRoutes(), [RESET_USAGE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [RESET_USAGE_ROUTE]: { resetUsage: true } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -72,15 +69,15 @@ export const ResetsTheUsageCounts: Story = {
     // It asks first, and says what is lost.
     const dialog = within(await body.findByRole('alertdialog'));
     await expect(dialog.getByText('Reset the usage counts?')).toBeVisible();
-    await expect(apiRequest).not.toHaveBeenCalledWith(RESET_USAGE_ROUTE, undefined);
+    await expect(apiRequest).not.toHaveBeenCalledWith(RESET_USAGE_ROUTE, {});
     await userEvent.click(dialog.getByRole('button', { name: 'Reset usage' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(RESET_USAGE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(RESET_USAGE_ROUTE, {}));
     await waitFor(() => expect(body.getByText('Usage counts reset')).toBeVisible());
   },
 };
 
 export const KeepsTheCountsWhenTheResetIsCancelled: Story = {
-  parameters: { api: { ...appRoutes(), [RESET_USAGE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [RESET_USAGE_ROUTE]: { resetUsage: true } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -88,7 +85,7 @@ export const KeepsTheCountsWhenTheResetIsCancelled: Story = {
     const dialog = within(await body.findByRole('alertdialog'));
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(body.queryByRole('alertdialog')).not.toBeInTheDocument());
-    await expect(apiRequest).not.toHaveBeenCalledWith(RESET_USAGE_ROUTE, undefined);
+    await expect(apiRequest).not.toHaveBeenCalledWith(RESET_USAGE_ROUTE, {});
   },
 };
 

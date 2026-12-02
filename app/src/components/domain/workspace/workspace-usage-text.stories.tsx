@@ -1,16 +1,16 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor, within } from 'storybook/test';
-import { usage } from '@/storybook/fixtures';
+import { usage, usageReport } from '@/storybook/fixtures';
 import { apiError, apiRequest } from '@/storybook/mock-api';
 import { WorkspaceUsageText } from './workspace-usage-text.tsx';
 
-const USAGE_ROUTE = 'GET /api/usage';
+const USAGE_ROUTE = 'UsageReport';
 
 const meta = {
   component: WorkspaceUsageText,
   args: { slug: 'research' },
-  parameters: { api: { [USAGE_ROUTE]: usage() } },
+  parameters: { api: { [USAGE_ROUTE]: { usageReport: usageReport(usage()) } } },
 } satisfies Meta<typeof WorkspaceUsageText>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -24,7 +24,7 @@ export const ShowsTheWorkspacesTotals: Story = {
 export const AWorkspaceThatWasNeverCalledShowsNothing: Story = {
   args: { slug: 'support' },
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(USAGE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(USAGE_ROUTE, {}));
     // The toast stack stays in the page while it is empty, so it is the only thing drawn.
     await expect(canvasElement.querySelectorAll(':scope > :not([data-slot="toast-viewport"])')).toHaveLength(0);
   },
@@ -35,7 +35,7 @@ export const ShowsNothingWhenTheCountsCannotBeRead: Story = {
     api: { [USAGE_ROUTE]: apiError(HttpStatus.InternalServerError, ErrorCode.Internal, 'usage is unreadable') },
   },
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(USAGE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(USAGE_ROUTE, {}));
     // The toast stack stays in the page while it is empty, so it is the only thing drawn.
     await expect(canvasElement.querySelectorAll(':scope > :not([data-slot="toast-viewport"])')).toHaveLength(0);
   },

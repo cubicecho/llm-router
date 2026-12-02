@@ -3,7 +3,7 @@ import request from 'supertest';
 import { Response } from 'undici';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
-import { usage } from '../../db/schema.ts';
+import { providers, usage, workspaces } from '../../db/schema.ts';
 import type { UpstreamFetch } from '../../gateway/upstream-fetch.ts';
 import { createApp } from '../../http/app.ts';
 
@@ -56,6 +56,15 @@ describe('/graphql', () => {
     const id = await addProvider('alpha');
     const { setProviderApiKey } = await ok(SET_KEY, { id, apiKey: 'sk-secret' });
     expect(setProviderApiKey).toEqual({ id, apiKeySet: true });
+    expect((await db.query.providers.findFirst({ where: { id } }))?.apiKey).toBe('sk-secret');
+    const updated = await ok(
+      `mutation($id: UUID!) {
+        updateProvider(where: { id: { eq: $id } }, set: { displayName: "Alpha" }) { displayName apiKeySet headers }
+      }`,
+      { id },
+    );
+    expect(updated.updateProvider).toEqual({ displayName: 'Alpha', apiKeySet: true, headers: {} });
+    expect(JSON.stringify(updated)).not.toContain('sk-secret');
     const typed = await run('{ providers { apiKey } }');
     expect(typed.errors?.[0]?.message).toContain('apiKey');
     const filtered = await run(`{ providers(where: { apiKey: { eq: "sk-secret" } }) { id } }`);
@@ -180,14 +189,108 @@ describe('/graphql', () => {
     expect(answer.errors).toBeDefined();
   });
 
-  it('needs the token when one is set, like /api', async () => {
+  it('needs the token when one is set, in the { error, code } envelope', async () => {
     vi.stubEnv('LLM_ROUTER_TOKEN', 'test-token');
-    const refused = await request(app).post('/graphql').send({ query: '{ routerStatus { version } }' });
-    expect(refused.status).toBe(401);
+    for (const query of ['{ routerStatus { version } }', '{ usageReport { providers { name } } }']) {
+      const refused = await request(app).post('/graphql').send({ query });
+      expect(refused.status).toBe(401);
+      expect(refused.body.code).toBe('UNAUTHENTICATED');
+    }
     const allowed = await request(app)
       .post('/graphql')
       .set('Authorization', 'Bearer test-token')
       .send({ query: '{ routerStatus { version } }' });
     expect(allowed.body.data.routerStatus.version).toEqual(expect.any(String));
+  });
+
+  it('names a pool’s strategy and affinity in constant case, and stores the shared values', async () => {
+    const { createPool } = await ok(
+      `mutation { createPool(values: { name: "fast", strategy: ROUND_ROBIN, affinity: NONE }) { strategy affinity } }`,
+    );
+    expect(createPool).toEqual({ strategy: 'ROUND_ROBIN', affinity: 'NONE' });
+    expect(await db.query.pools.findFirst()).toMatchObject({ strategy: 'round-robin', affinity: 'none' });
+  });
+
+  it('reports a target of a disabled provider as unavailable', async () => {
+    const alpha = await addProvider('alpha');
+    const { createPool: pool } = await ok(`mutation { createPool(values: { name: "fast" }) { id } }`);
+    await ok(
+      `mutation($id: UUID!, $targets: [TargetInput!]!) { setPoolTargets(poolId: $id, targets: $targets) { id } }`,
+      {
+        id: pool.id,
+        targets: [{ providerId: alpha, model: 'small' }],
+      },
+    );
+    await db.update(providers).set({ enabled: false });
+    const { poolLoad } = await ok(`query($id: UUID!) { poolLoad(id: $id) { available } }`, { id: pool.id });
+    expect(poolLoad).toEqual([{ available: false }]);
+  });
+
+  it('takes a deleted provider out of workspaces and pools, and a deleted pool off workspaces', async () => {
+    const alpha = await addProvider('alpha');
+    const beta = await addProvider('beta');
+    const { createWorkspace: workspace } = await ok(
+      `mutation { createWorkspace(values: { name: "Team", slug: "team" }) { id } }`,
+    );
+    const { createPool: pool } = await ok(`mutation { createPool(values: { name: "fast" }) { id } }`);
+    await ok(
+      `mutation($id: UUID!, $members: [MemberInput!]!) { setWorkspaceMembers(workspaceId: $id, members: $members) { id } }`,
+      {
+        id: workspace.id,
+        members: [{ providerId: alpha }, { providerId: beta }],
+      },
+    );
+    await ok(`mutation($id: UUID!, $pools: [UUID!]!) { setWorkspacePools(workspaceId: $id, poolIds: $pools) { id } }`, {
+      id: workspace.id,
+      pools: [pool.id],
+    });
+    await ok(
+      `mutation($id: UUID!, $targets: [TargetInput!]!) { setPoolTargets(poolId: $id, targets: $targets) { id } }`,
+      {
+        id: pool.id,
+        targets: [
+          { providerId: alpha, model: 'small' },
+          { providerId: beta, model: 'large' },
+        ],
+      },
+    );
+
+    expect((await ok(`mutation { deleteProvider(where: { name: { eq: "beta" } }) { id } }`)).deleteProvider).toEqual({
+      id: beta,
+    });
+    const afterProvider = await ok(`{
+      workspace(where: { slug: { eq: "team" } }) { members { provider { name } } }
+      pool(where: { name: { eq: "fast" } }) { targets { model } }
+    }`);
+    expect(afterProvider.workspace.members).toEqual([{ provider: { name: 'alpha' } }]);
+    expect(afterProvider.pool.targets).toEqual([{ model: 'small' }]);
+
+    await ok(`mutation { deletePool(where: { name: { eq: "fast" } }) { id } }`);
+    const afterPool = await ok(`{ workspace(where: { slug: { eq: "team" } }) { pools { name } } }`);
+    expect(afterPool.workspace.pools).toEqual([]);
+  });
+
+  it('keeps a workspace’s slug on a rename, and moves its path when the slug changes', async () => {
+    await ok(`mutation { createWorkspace(values: { name: "Team", slug: "team" }) { id } }`);
+    const renamed = await ok(
+      `mutation { updateWorkspace(where: { slug: { eq: "team" } }, set: { name: "Research" }) { name slug path } }`,
+    );
+    expect(renamed.updateWorkspace).toEqual({ name: 'Research', slug: 'team', path: '/w/team/v1' });
+    const moved = await ok(
+      `mutation { updateWorkspace(where: { slug: { eq: "team" } }, set: { slug: "lab" }) { slug path } }`,
+    );
+    expect(moved.updateWorkspace).toEqual({ slug: 'lab', path: '/w/lab/v1' });
+    expect(await db.$count(workspaces)).toBe(1);
+  });
+
+  it('keeps a workspace’s counts across a rename, reported under its slug', async () => {
+    const alpha = await addProvider('alpha');
+    const { createWorkspace: workspace } = await ok(
+      `mutation { createWorkspace(values: { name: "Team", slug: "team" }) { id } }`,
+    );
+    await db.insert(usage).values({ providerId: alpha, workspaceId: workspace.id, model: 'small', day: '2026-12-01' });
+    await ok(`mutation { updateWorkspace(where: { slug: { eq: "team" } }, set: { name: "Research" }) { id } }`);
+    const { usageReport } = await ok('{ usageReport { workspaces { name requests } } }');
+    expect(usageReport.workspaces).toEqual([{ name: 'team', requests: 1 }]);
   });
 });

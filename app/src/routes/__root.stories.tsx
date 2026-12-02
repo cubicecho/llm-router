@@ -13,8 +13,12 @@ function lockedRoutes(): ApiRoutes {
   const open: ApiRoutes = appRoutes();
   const locked: ApiRoutes = {};
   for (const [key, answer] of Object.entries(open)) {
-    locked[key] = () =>
-      getToken() === TOKEN ? answer : apiError(HttpStatus.Unauthorized, ErrorCode.Unauthenticated, 'Token required');
+    locked[key] = (request: unknown) => {
+      if (getToken() !== TOKEN) {
+        return apiError(HttpStatus.Unauthorized, ErrorCode.Unauthenticated, 'Token required');
+      }
+      return typeof answer === 'function' ? answer(request) : answer;
+    };
   }
   return locked;
 }
@@ -42,7 +46,7 @@ export const ShowsTheAppFrame: Story = {
 };
 
 export const WithAuthOffThereIsNoTokenToForget: Story = {
-  parameters: { api: { ...appRoutes(), 'GET /api/status': routerStatus({ authEnabled: false }) } },
+  parameters: { api: appRoutes({ status: routerStatus({ authEnabled: false }) }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole('heading', { name: 'Providers' })).toBeVisible();

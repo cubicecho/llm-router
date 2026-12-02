@@ -1,4 +1,4 @@
-import { slugify, type WorkspaceStatus, workspaceEndpointPath } from '@llm-router/shared';
+import { slugify, type WorkspaceStatus, workspaceEndpointPath, workspaceSlugSchema } from '@llm-router/shared';
 import { useStore } from '@tanstack/react-form';
 import { InputField, SwitchField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
@@ -6,6 +6,7 @@ import { FormDialogFooter } from '@/components/layouts/form-dialog-footer';
 import { Alert } from '@/components/ui/alert';
 import { FormElement } from '@/components/ui/form-element';
 import { unsavedChangesOf, useServerError } from '@/lib/form-dialog';
+import { NAME_RULE_MESSAGE } from '@/lib/name-rule';
 import { useCreateWorkspace, useUpdateWorkspace } from '@/lib/queries';
 import { useSuccessToast } from '@/lib/toast';
 
@@ -24,8 +25,8 @@ interface WorkspaceDialogProps {
 }
 
 /**
- * Dialog that creates a workspace or edits its name, description and enabled switch. The URL slug follows the name, so
- * renaming a workspace moves its endpoint.
+ * Dialog that creates a workspace or edits its name, URL slug, description and enabled switch. A new workspace's slug
+ * is derived from its name unless one is typed; renaming one keeps its slug, and changing the slug moves its endpoint.
  */
 export function WorkspaceDialog({ open, onOpenChange, workspace, onSaved }: WorkspaceDialogProps) {
   const isEdit = workspace !== undefined;
@@ -37,21 +38,30 @@ export function WorkspaceDialog({ open, onOpenChange, workspace, onSaved }: Work
   const form = useAppForm({
     defaultValues: {
       name: workspace?.name ?? '',
+      slug: workspace?.slug ?? '',
       description: workspace?.description ?? '',
       enabled: workspace?.enabled ?? true,
     },
     onSubmit: ({ value }) => {
       const name = value.name.trim();
+      const slug = value.slug.trim();
       const description = value.description.trim();
       return submit(async () => {
         if (isEdit) {
           // An edit sends the description even when empty: left out, the server would keep the old one.
-          const saved = await update.mutateAsync({ slug: workspace.slug, name, description, enabled: value.enabled });
+          const saved = await update.mutateAsync({
+            slug: workspace.slug,
+            name,
+            ...(slug === workspace.slug ? {} : { newSlug: slug }),
+            description,
+            enabled: value.enabled,
+          });
           toastSuccess(`Saved workspace ${saved.name}`);
           onSaved?.(saved);
         } else {
           const saved = await create.mutateAsync({
             name,
+            slug: slug || undefined,
             description: description || undefined,
             enabled: value.enabled,
           });
@@ -63,11 +73,20 @@ export function WorkspaceDialog({ open, onOpenChange, workspace, onSaved }: Work
     },
   });
   const name = useStore(form.store, (state) => state.values.name);
+  const typedSlug = useStore(form.store, (state) => state.values.slug).trim();
 
-  // In edit mode the URL only moves once the name actually changes, so show the stored slug until then.
-  const slug = isEdit && name === workspace.name ? workspace.slug : slugify(name);
-  const isSlugValid = slug.length > 0;
+  // A new workspace's slug is the name's until one is typed.
+  const derivedSlug = slugify(name);
+  const slug = typedSlug || (isEdit ? '' : derivedSlug);
+  const isSlugValid = workspaceSlugSchema.safeParse(slug).success;
   const isMoved = isEdit && isSlugValid && slug !== workspace.slug;
+  const isSlugTyped = isEdit || typedSlug !== '';
+  let urlHint = 'Enter a name to generate the URL';
+  if (isSlugValid) {
+    urlHint = workspaceEndpointPath(slug);
+  } else if (isSlugTyped) {
+    urlHint = 'Enter a slug that makes a valid URL';
+  }
 
   return (
     <DialogLayout
@@ -98,16 +117,35 @@ export function WorkspaceDialog({ open, onOpenChange, workspace, onSaved }: Work
             label="Workspace name"
             required
             placeholder="Research"
+            validators={{
+              onChangeListenTo: ['slug'],
+              onChange: ({ value, fieldApi }) => {
+                const hasSlug = fieldApi.form.getFieldValue('slug').trim() !== '' || slugify(value).length > 0;
+                return isEdit || hasSlug ? undefined : 'Enter a workspace name that produces a valid URL slug';
+              },
+            }}
+          />
+
+          <InputField
+            form={form}
+            name="slug"
+            label={isEdit ? 'URL slug' : 'URL slug (optional)'}
+            required={isEdit}
+            placeholder={isEdit ? undefined : derivedSlug || 'research'}
             descriptionClassName="font-mono"
             description={
               <>
-                {isSlugValid ? workspaceEndpointPath(slug) : 'Enter a name to generate the URL'}
-                {isMoved && ' (renaming moves the URL)'}
+                {urlHint}
+                {isMoved && ' (changing the slug moves the URL)'}
               </>
             }
             validators={{
-              onChange: ({ value }) =>
-                slugify(value).length > 0 ? undefined : 'Enter a workspace name that produces a valid URL slug',
+              onChange: ({ value }) => {
+                const isLeftToTheName = isEdit === false && value.trim() === '';
+                return isLeftToTheName || workspaceSlugSchema.safeParse(value.trim()).success
+                  ? undefined
+                  : NAME_RULE_MESSAGE;
+              },
             }}
           />
 

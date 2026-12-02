@@ -69,8 +69,8 @@ function SettingsPage() {
                           hint={
                             <>
                               The bearer token is set with the <Code>LLM_ROUTER_TOKEN</Code> environment variable. It
-                              protects <Code>/api</Code> and every <Code>/v1</Code>, and is what a client sends as its
-                              OpenAI API key.
+                              protects <Code>/graphql</Code> and every <Code>/v1</Code>, and is what a client sends as
+                              its OpenAI API key.
                             </>
                           }
                         />

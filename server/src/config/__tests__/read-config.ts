@@ -1,4 +1,4 @@
-// The rows read as the config shapes /api answers with.
+// The rows read back as the config shapes, so a test can compare what was written with what a 1.x file held.
 import {
   type PoolConfig,
   type ProviderConfig,
@@ -7,8 +7,8 @@ import {
   type WorkspaceConfig,
   workspaceConfigSchema,
 } from '@llm-router/shared';
-import type { DB } from '../db/client.ts';
-import type { ProviderRow } from '../db/schema.ts';
+import type { DB } from '../../db/client.ts';
+import type { ProviderRow } from '../../db/schema.ts';
 
 /**
  * Drops the null columns, which the config shapes spell as an absent key, and the ids and dates they do not have.

@@ -1,4 +1,4 @@
-// The shapes of providers, pools and workspaces, as /api speaks them and as a 1.x router's files held them.
+// The shapes of providers, pools and workspaces, as the UI reads them and as a 1.x router's files held them.
 import { z } from 'zod';
 import { NAME_DEFAULTS } from './defaults.ts';
 
@@ -33,7 +33,7 @@ export const providerConfigSchema = z
     enabled: z.boolean().default(true),
     /** The provider's OpenAI base URL, as an SDK's `base_url` takes it, e.g. https://api.openai.com/v1 */
     baseUrl: httpUrlSchema,
-    /** Sent upstream as `Authorization: Bearer <apiKey>`. Plaintext; the API never returns it. */
+    /** Sent upstream as `Authorization: Bearer <apiKey>`. Plaintext; it is never served back. */
     apiKey: z.string().min(1).optional(),
     /** Extra headers sent upstream on every request; one named like a default header replaces it. */
     headers: z.record(z.string(), z.string()).default({}),

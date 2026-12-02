@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes } from '@/storybook/fixtures';
+import { appRoutes, poolId } from '@/storybook/fixtures';
 import { apiRequest, pending } from '@/storybook/mock-api';
 
-const POOLS_ROUTE = 'GET /api/pools';
-const DELETE_ROUTE = 'DELETE /api/pools/qwen3';
+const POOLS_ROUTE = 'Pools';
+const DELETE_ROUTE = 'DeletePool';
 
 const meta = {
   title: 'routes/pools',
@@ -44,7 +44,7 @@ export const WhileLoading: Story = {
 };
 
 export const WithNoPools: Story = {
-  parameters: { api: { ...appRoutes(), [POOLS_ROUTE]: () => [] } },
+  parameters: { api: appRoutes({ pools: [] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('No pools yet')).toBeVisible();
@@ -54,14 +54,14 @@ export const WithNoPools: Story = {
 };
 
 export const DeletesAPool: Story = {
-  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: { deletePool: { id: poolId('qwen3') } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete qwen3' }));
     const confirm = within(await body.findByRole('alertdialog', { name: 'Delete pool qwen3?' }));
     await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, { name: 'qwen3' }));
     await waitFor(() => expect(body.getByText('Deleted pool qwen3')).toBeVisible());
   },
 };

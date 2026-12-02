@@ -23,6 +23,8 @@ export function createSchema(db: DB): GraphQLSchema {
   const { schema } = buildSchema(db, {
     prefixes: { insert: 'create', update: 'update', delete: 'delete' },
     typeNameMapper: 'singularize',
+    // `least-busy` is no GraphQL name: its value would be `Option1`. Named in constant case, it reads `LEAST_BUSY`.
+    enumValueNameMapper: 'constant',
     exclude: { columns: { providers: ['apiKey'] } },
     fieldColumns: { providers: { apiKeySet: ['apiKey'] }, workspaces: { path: ['slug'] } },
     features: {

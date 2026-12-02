@@ -41,3 +41,14 @@ export interface QuerySettings {
 export const QUERY_DEFAULTS: Readonly<QuerySettings> = Object.freeze({
   maxRetries: 2,
 });
+
+/** How many rows a list asks /graphql for. */
+export interface PageSettings {
+  /** Providers, workspaces or pools in one list. The server refuses more than 500. */
+  rows: number;
+}
+
+/** The page sizes of the lists the UI reads. */
+export const PAGE_DEFAULTS: Readonly<PageSettings> = Object.freeze({
+  rows: 500,
+});

@@ -76,7 +76,7 @@ client.chat.completions.create(model="ollama/qwen3:32b", messages=[{"role": "use
 | `POST /v1/<anything>` | forwards a JSON request to the provider named in `model`, or to one target of the pool it names |
 | `/w/<slug>/v1/...` | the same, limited to one workspace's members, their allowed models and its pools |
 | `GET /props?model=<id>`, `GET /w/<slug>/props?model=<id>` | forwards to the `/props` of the provider that serves `<provider>/<model>`, for llama.cpp's served window |
-| `/api/...` | the admin API the UI uses: `status`, `settings`, `reload`, `providers`, `workspaces`, `pools`, `usage` |
+| `POST /graphql` | the GraphQL API the UI uses: providers, workspaces, pools and their links, model listings, pool load, `routerStatus`, `usageReport` and `resetUsage` |
 
 Any `POST` with a JSON body that carries a `model` is routed: `chat/completions`,
 `completions`, `embeddings`, `responses` and whatever else the provider
@@ -110,8 +110,8 @@ not their providers are its members. A pool suits several self-hosted servers
 The router counts the requests a provider answered and the tokens it reported
 for them, in and out: per provider, per model, per workspace and per day. The
 Providers and Workspaces pages show each one's totals, a provider's or a
-workspace's page breaks them down by model and by day, and `GET /api/usage`
-returns the same numbers. Each answered request is a row in
+workspace's page breaks them down by model and by day, and the `usageReport`
+query on `/graphql` returns the same numbers. Each answered request is a row in
 Postgres.
 
 - **Per workspace** is what went through that workspace's endpoint
@@ -120,7 +120,7 @@ Postgres.
   them with the providers that answered.
 - **Per day** is the router's own calendar day, in its time zone. The last
   90 days are listed one by one; the totals are all-time.
-- **Settings → Reset usage** (`DELETE /api/usage`) sets every count back to
+- **Settings → Reset usage** (the `resetUsage` mutation) sets every count back to
   zero. Deleting a provider drops its counts.
 
 The numbers are the provider's own (`usage` in its response). A request whose
@@ -156,8 +156,8 @@ Settings are not imported: the log names each variable to set. The token in
 
 ### Secrets
 
-Provider API keys are stored in plaintext in Postgres. The admin API never returns a key, only whether one
-is set, so the UI can replace or remove a key but not show it. **Extra headers
+Provider API keys are stored in plaintext in Postgres. The GraphQL API never returns a key, only whether one
+is set (`apiKeySet`), so the UI can replace or remove a key but not show it. **Extra headers
 are not treated as secret**: they are returned by the API and shown in the UI,
 so put credentials in the API key field.
 
@@ -187,7 +187,7 @@ so put credentials in the API key field.
   that is not loaded is not asked, since asking could load it. `/props` itself
   is forwarded too, for clients that ask it; a pool's is not answered, since
   its targets can each serve a different window.
-- **A miss under an API path is a JSON 404.** `/api`, `/v1`, `/w/...`,
+- **A miss under an API path is a JSON 404.** `/graphql`, `/v1`, `/w/...`,
   `/props` and `/healthz` never fall back to the web UI, so a client probing
   an API path is not handed `index.html` with a 200.
 - **Usage is read, not computed.** The router copies the counts out of the
@@ -206,7 +206,7 @@ so put credentials in the API key field.
 - **Workspaces choose, they do not configure.** A workspace is a set of
   providers and, per provider, an optional allowlist of models. Keys and URLs
   belong to the provider.
-- **One operator token** guards `/api` and every `/v1`. There are no
+- **One operator token** guards `/graphql` and every `/v1`. There are no
   per-workspace keys, so a workspace limits what a client is offered, not what
   a holder of the token may reach.
 - **A provider that cannot be listed is skipped,** not fatal: `/models` answers

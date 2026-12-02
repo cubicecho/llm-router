@@ -17,24 +17,25 @@ spread one model over several servers as a pool.
 ```
 client → origin guard → auth → endpoint scope → (balancer, for a pool) → proxy → provider
                                                   └→ usage reader → usage log → Postgres
-web UI → auth → admin API → Postgres
+web UI → origin guard → auth → GraphQL API → Postgres
 first start of 2.0 → import → Postgres (once, from a 1.x router's files)
 ```
 
 - A client calls `/v1` or `/w/<slug>/v1`; the endpoint scope says which providers and pools
   it may reach, the routed model id picks a provider (or a pool, whose balancer picks a
   target), and the proxy forwards the request as bytes. The scope is read from Postgres on every request.
-- The operator manages providers, workspaces and settings through the web UI, which calls
-  the admin API, which writes to Postgres.
+- The operator manages providers, workspaces and pools through the web UI, which calls
+  the GraphQL API at `/graphql`, which reads and writes Postgres.
 
-Dependencies point from specific to general: `api` and `gateway` know `db`, `config`, `usage` and
-`core`; `auth` knows `config`; nothing knows `http` or `api`.
+Dependencies point from specific to general: `graphql` and `gateway` know `db`, `config`, `usage` and
+`core`, and `graphql` knows `gateway` for model listings and pool load; `auth` knows `config`; nothing
+knows `http`.
 
 ## Actors
 
 | Actor | Is | Reaches the system through | May change |
 |---|---|---|---|
-| Operator | The one person who runs the router | The web UI and the admin API, with the bearer token when `LLM_ROUTER_TOKEN` is set | Providers, workspaces, pools; can reset usage. Settings are environment variables |
+| Operator | The one person who runs the router | The web UI and the GraphQL API, with the bearer token when `LLM_ROUTER_TOKEN` is set | Providers, workspaces, pools; can reset usage. Settings are environment variables |
 | Client | An app or SDK using a model | A `/v1` endpoint, with the bearer token; browsers only from an allowed origin | Nothing stored, except the usage its requests add and, while a request runs, its target's in-flight count |
 
 ## Lifecycles
@@ -54,7 +55,7 @@ Deleting one deletes its memberships, its pool targets and its usage rows (forei
 (none) --create--> enabled <--toggle--> disabled --delete--> (gone)
 ```
 
-Renaming one keeps its slug, and so its URL. Deleting one keeps its usage rows, without a
+Renaming one keeps its slug, and so its URL; setting a new slug moves it. Deleting one keeps its usage rows, without a
 workspace (`on delete set null`). A disabled workspace answers 404.
 
 ### Pool
@@ -92,19 +93,19 @@ listing is not kept. `?refresh=true` drops the entry before listing.
 
 A row is written after the answer, and shutdown waits for the ones in progress. Only the last
 `detailDays` are listed by day; older rows stay in the totals. Rows imported from 1.x may count
-several requests and have no day. `DELETE /api/usage` removes all.
+several requests and have no day. The `resetUsage` mutation removes all.
 
 ## Invariants
 
 | Invariant | Enforced by |
 |---|---|
-| A provider's API key never appears in an `/api` response | `api/routes/providers.ts` (answers `apiKeySet`), pinned by a test |
+| A provider's API key never appears in a `/graphql` answer | `graphql/build-schema.ts` (the column is excluded; `apiKeySet` and `setProviderApiKey` in `router-fields.ts`), pinned by a test |
 | A provider name never holds `/`, so a routed model id splits at its first `/` | `providerNameSchema`, `splitNamespacedModel` |
-| `/api` errors use `{ error, code, detail? }`; everything under `/v1` uses OpenAI's envelope | `api/error-middleware.ts`, `gateway/openai-error.ts` |
+| `/graphql` refuses with GraphQL errors coded in `extensions.code`, its door and backend misses with `{ error, code, detail? }`; everything under `/v1` uses OpenAI's envelope | `graphql/database-errors.ts`, `http/error-middleware.ts`, `gateway/openai-error.ts` |
 | One handler serves `/v1` and `/w/:slug/v1`; only the scope differs | `createEndpointRouter` |
 | The proxy sends on the provider's bytes untouched; the one change to a request is `stream_options.include_usage` on a streamed completion | `proxyToProvider`, `withStreamUsage` |
 | Only a 2xx answer is counted | `proxyToProvider` |
-| A member, pool target, workspace pool and usage row point at a provider, pool or workspace that exists | foreign keys; the API refuses an unknown name (`assertTargetsExist`, `assertLinksExist`) |
+| A member, pool target, workspace pool and usage row point at a provider, pool or workspace that exists | foreign keys; the `set…` mutations refuse an unknown id (`assertProvidersExist` and the pool check in `graphql/router-fields.ts`) |
 | A provider name, workspace slug and pool name are unique | `uq_providers_name`, `uq_workspaces_slug`, `uq_pools_name` |
 | Every request a provider answered with a 2xx is one usage row | `UsageLog.record`, called by `proxyToProvider` |
 | A pool name never holds `/`, so it is never a provider's model id | `poolNameSchema` |
@@ -118,16 +119,16 @@ several requests and have no day. `DELETE /api/usage` removes all.
 - **Provider:** an OpenAI-compatible model server the router forwards to: its base URL
   (version path included), an optional API key and extra headers. It can be disabled
   without deleting it. Owner: the `providers` table; `providerConfigSchema` in
-  `shared/src/config.ts` is its shape on `/api`.
+  `shared/src/config.ts` is its shape in the UI.
 - **Workspace:** a named set of providers, each with an optional list of the models it
   exposes, served as its own endpoint at `/w/<slug>/v1`. Owner: the `workspaces` table;
-  `workspaceConfigSchema` on `/api`.
+  `workspaceConfigSchema` in the UI.
 - **Member:** one provider's place in a workspace: whether it is on, and its model
   allowlist. Owner: the `workspace_members` table; `ScopeMember` once resolved.
-- **Slug:** a workspace's name in URLs. It stays the same when the workspace is renamed.
-  Owner: `workspaceSlugSchema`.
+- **Slug:** a workspace's name in URLs. It stays the same when the workspace is renamed, and
+  changes only when it is set, which moves the URL. Owner: `workspaceSlugSchema`.
 - **Pool:** one model id, the pool's name, served by several servers. The router picks the
-  server for each request. Owner: the `pools` table; `poolConfigSchema` on `/api`.
+  server for each request. Owner: the `pools` table; `poolConfigSchema` in the UI.
 - **Target:** one place a pool can send a request: a provider and the model's id there.
   Owner: the `pool_targets` table, in `position` order; `PoolCandidate` once its provider
   is known to be enabled.
@@ -149,7 +150,7 @@ several requests and have no day. `DELETE /api/usage` removes all.
 - **Routed model id:** the model name a client sends, `<provider>/<model id at the
   provider>`, or a pool's name. Owner: `gateway/naming.ts`; pools in `routeBody`.
 - **In flight (load):** the requests sent to a target that have not finished. Owner:
-  `PoolBalancer`; `GET /api/pools/:name/load`.
+  `PoolBalancer`; the `poolLoad` query.
 - **Model listing:** the models an endpoint offers, merged from each provider's own list
   and cached briefly. A provider that can't be listed is skipped. Owner: `ModelCatalog`,
   `listScopeModels` in `gateway/models.ts`.
@@ -176,16 +177,19 @@ several requests and have no day. `DELETE /api/usage` removes all.
   back. Owner: `gateway/proxy.ts`.
 - **Usage reader:** reads the provider's token counts out of a response as it passes.
   Owner: `usage/reader.ts`.
-- **Admin API:** the `/api` routes the web UI calls. Owner: `server/src/api/`.
-- **API client / server state (app):** the app's typed calls to `/api` and the query hooks
-  over them. Owner: `app/src/lib/api.ts`, `queries.ts`.
+- **GraphQL API:** `/graphql`, which the web UI calls: CRUD generated from the tables, and
+  the router's own fields (listings, pool load, usage, the `set…` mutations). Owner:
+  `server/src/graphql/`.
+- **API client / server state (app):** the app's typed GraphQL documents, mapped to the
+  shared shapes, and the query hooks over them. Owner: `app/src/lib/api.ts`, `queries.ts`;
+  the types are generated by `app/codegen.ts`.
 - **Usage scope (app):** which provider's or workspace's counts a view shows, as
   `{ kind, id }`. Owner: `app/src/components/domain/usage`.
 
 ## Explain test
 
 The operator registers providers, groups them into workspaces and spreads a model over
-several targets as a pool, through the admin API, which saves them in the database. A client calls an endpoint; its endpoint scope says which providers and pools it may
+several targets as a pool, through the GraphQL API, which saves them in the database. A client calls an endpoint; its endpoint scope says which providers and pools it may
 reach, and the routed model id names a provider, or a pool whose balancer picks a target by
 affinity or strategy and holds its in-flight slot. The proxy forwards the request, pipes the
 answer back untouched and releases the slot. As the answer passes, the usage
