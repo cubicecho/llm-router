@@ -69,3 +69,19 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/llm-router:${{ steps.semantic.outputs.new_release_version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # The same image without the web UI: the Dockerfile's `headless` stage,
+      # which the image above is built on, so its layers are already cached.
+      - name: Build and push headless Docker image
+        if: steps.semantic.outputs.new_release_published == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: headless
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:headless-latest
+            ghcr.io/${{ github.repository }}:headless-${{ steps.semantic.outputs.new_release_version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/llm-router:headless-latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/llm-router:headless-${{ steps.semantic.outputs.new_release_version }}
+          cache-from: type=gha

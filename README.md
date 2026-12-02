@@ -34,6 +34,12 @@ With Docker:
 docker compose up --wait     # http://localhost:3000, with its own Postgres
 ```
 
+Each release is published as `ghcr.io/cubicecho/llm-router:<version>` and
+`:latest`, and also without the web UI as `:headless-<version>` and
+`:headless-latest` (`docker build --target headless .` builds that one locally).
+The headless image serves the same API, including `/graphql`, so it can still be
+configured; any other path returns a JSON 404.
+
 Then, in the UI:
 
 1. **Providers → Add provider.** Give it a name (`ollama`), its base URL
