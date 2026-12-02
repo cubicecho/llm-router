@@ -33,7 +33,11 @@
     "test:watch": "vitest",
     "storybook": "npm run storybook -w app",
     "build-storybook": "npm run build-storybook -w app",
-    "clean": "rm -rf node_modules app/dist"
+    "clean": "rm -rf node_modules app/dist",
+    "db:generate": "npm run db:generate -w server",
+    "db:migrate": "npm run db:migrate -w server",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f docker-compose.dev.yml down"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.11",

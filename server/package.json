@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "DATA_DIR=../data PORT=3001 node --env-file-if-exists=../.env --watch src/index.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
     "@cubicecho/server-kit": "^0.8.0",
@@ -13,12 +15,15 @@
     "chokidar": "^4.0.0",
     "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.0.0",
+    "postgres": "^3.4.10",
     "undici": "^7.16.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.17",
     "@types/express": "^5.0.0",
     "@types/supertest": "^6.0.0",
+    "drizzle-kit": "1.0.0-rc.5",
     "supertest": "^7.0.0"
   }
 }

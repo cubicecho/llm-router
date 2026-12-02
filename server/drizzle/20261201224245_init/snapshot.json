@@ -1,0 +1,1511 @@
+{
+  "type": "base",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "014a4503-a34d-4c03-8cc0-956019948ef5",
+  "prevIds": ["00000000-0000-0000-0000-000000000000"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "pool_targets"],
+      "writes": [
+        "s|tbl|public.pool_targets",
+        "n|tbl|public.pool_targets",
+        "e|tbl|public.pool_targets",
+        "n|rel|public.pool_targets",
+        "n|type|public.pool_targets",
+        "n|rel|public.pool_targets_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "pools"],
+      "writes": [
+        "s|tbl|public.pools",
+        "n|tbl|public.pools",
+        "e|tbl|public.pools",
+        "n|rel|public.pools",
+        "n|type|public.pools",
+        "n|rel|public.pools_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "providers"],
+      "writes": [
+        "s|tbl|public.providers",
+        "n|tbl|public.providers",
+        "e|tbl|public.providers",
+        "n|rel|public.providers",
+        "n|type|public.providers",
+        "n|rel|public.providers_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "usage"],
+      "writes": [
+        "s|tbl|public.usage",
+        "n|tbl|public.usage",
+        "e|tbl|public.usage",
+        "n|rel|public.usage",
+        "n|type|public.usage",
+        "n|rel|public.usage_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "workspace_members"],
+      "writes": [
+        "s|tbl|public.workspace_members",
+        "n|tbl|public.workspace_members",
+        "e|tbl|public.workspace_members",
+        "n|rel|public.workspace_members",
+        "n|type|public.workspace_members",
+        "n|rel|public.workspace_members_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "workspace_pools"],
+      "writes": [
+        "s|tbl|public.workspace_pools",
+        "n|tbl|public.workspace_pools",
+        "e|tbl|public.workspace_pools",
+        "n|rel|public.workspace_pools",
+        "n|type|public.workspace_pools",
+        "n|rel|public.workspace_pools_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "workspaces"],
+      "writes": [
+        "s|tbl|public.workspaces",
+        "n|tbl|public.workspaces",
+        "e|tbl|public.workspaces",
+        "n|rel|public.workspaces",
+        "n|type|public.workspaces",
+        "n|rel|public.workspaces_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "pool_targets", "idx_pool_targets_pool_id_position"],
+      "writes": [
+        "s|idx|public.idx_pool_targets_pool_id_position",
+        "n|idx|public.idx_pool_targets_pool_id_position",
+        "e|idx|public.idx_pool_targets_pool_id_position",
+        "n|rel|public.idx_pool_targets_pool_id_position"
+      ],
+      "reads": [
+        "n|tbl|public.pool_targets",
+        "n|sch|public",
+        "n|col|public.pool_targets.pool_id",
+        "n|col|public.pool_targets.position"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "pool_targets", "idx_pool_targets_provider_id"],
+      "writes": [
+        "s|idx|public.idx_pool_targets_provider_id",
+        "n|idx|public.idx_pool_targets_provider_id",
+        "e|idx|public.idx_pool_targets_provider_id",
+        "n|rel|public.idx_pool_targets_provider_id"
+      ],
+      "reads": ["n|tbl|public.pool_targets", "n|sch|public", "n|col|public.pool_targets.provider_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "pools", "uq_pools_name"],
+      "writes": [
+        "s|idx|public.uq_pools_name",
+        "n|idx|public.uq_pools_name",
+        "e|idx|public.uq_pools_name",
+        "n|rel|public.uq_pools_name"
+      ],
+      "reads": ["n|tbl|public.pools", "n|sch|public", "n|col|public.pools.name"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "providers", "uq_providers_name"],
+      "writes": [
+        "s|idx|public.uq_providers_name",
+        "n|idx|public.uq_providers_name",
+        "e|idx|public.uq_providers_name",
+        "n|rel|public.uq_providers_name"
+      ],
+      "reads": ["n|tbl|public.providers", "n|sch|public", "n|col|public.providers.name"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "usage", "idx_usage_provider_id_day"],
+      "writes": [
+        "s|idx|public.idx_usage_provider_id_day",
+        "n|idx|public.idx_usage_provider_id_day",
+        "e|idx|public.idx_usage_provider_id_day",
+        "n|rel|public.idx_usage_provider_id_day"
+      ],
+      "reads": ["n|tbl|public.usage", "n|sch|public", "n|col|public.usage.provider_id", "n|col|public.usage.day"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "usage", "idx_usage_workspace_id_day"],
+      "writes": [
+        "s|idx|public.idx_usage_workspace_id_day",
+        "n|idx|public.idx_usage_workspace_id_day",
+        "e|idx|public.idx_usage_workspace_id_day",
+        "n|rel|public.idx_usage_workspace_id_day"
+      ],
+      "reads": ["n|tbl|public.usage", "n|sch|public", "n|col|public.usage.workspace_id", "n|col|public.usage.day"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "workspace_members", "uq_workspace_members_workspace_id_provider_id"],
+      "writes": [
+        "s|idx|public.uq_workspace_members_workspace_id_provider_id",
+        "n|idx|public.uq_workspace_members_workspace_id_provider_id",
+        "e|idx|public.uq_workspace_members_workspace_id_provider_id",
+        "n|rel|public.uq_workspace_members_workspace_id_provider_id"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_members",
+        "n|sch|public",
+        "n|col|public.workspace_members.workspace_id",
+        "n|col|public.workspace_members.provider_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "workspace_members", "idx_workspace_members_provider_id"],
+      "writes": [
+        "s|idx|public.idx_workspace_members_provider_id",
+        "n|idx|public.idx_workspace_members_provider_id",
+        "e|idx|public.idx_workspace_members_provider_id",
+        "n|rel|public.idx_workspace_members_provider_id"
+      ],
+      "reads": ["n|tbl|public.workspace_members", "n|sch|public", "n|col|public.workspace_members.provider_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "workspace_pools", "idx_workspace_pools_pool_id"],
+      "writes": [
+        "s|idx|public.idx_workspace_pools_pool_id",
+        "n|idx|public.idx_workspace_pools_pool_id",
+        "e|idx|public.idx_workspace_pools_pool_id",
+        "n|rel|public.idx_workspace_pools_pool_id"
+      ],
+      "reads": ["n|tbl|public.workspace_pools", "n|sch|public", "n|col|public.workspace_pools.pool_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "workspaces", "uq_workspaces_slug"],
+      "writes": [
+        "s|idx|public.uq_workspaces_slug",
+        "n|idx|public.uq_workspaces_slug",
+        "e|idx|public.uq_workspaces_slug",
+        "n|rel|public.uq_workspaces_slug"
+      ],
+      "reads": ["n|tbl|public.workspaces", "n|sch|public", "n|col|public.workspaces.slug"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "pool_targets"],
+      "writes": [
+        "s|fk|public.pool_targets.pool_targets_pool_id_pools_id_fkey",
+        "n|fk|public.pool_targets.pool_targets_pool_id_pools_id_fkey",
+        "e|fk|public.pool_targets.pool_targets_pool_id_pools_id_fkey",
+        "n|con|public.pool_targets.pool_targets_pool_id_pools_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.pool_targets",
+        "n|sch|public",
+        "n|tbl|public.pools",
+        "n|sch|public",
+        "n|col|public.pool_targets.pool_id",
+        "n|col|public.pools.id",
+        "e|uniqueness|public.pools.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "pool_targets"],
+      "writes": [
+        "s|fk|public.pool_targets.pool_targets_provider_id_providers_id_fkey",
+        "n|fk|public.pool_targets.pool_targets_provider_id_providers_id_fkey",
+        "e|fk|public.pool_targets.pool_targets_provider_id_providers_id_fkey",
+        "n|con|public.pool_targets.pool_targets_provider_id_providers_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.pool_targets",
+        "n|sch|public",
+        "n|tbl|public.providers",
+        "n|sch|public",
+        "n|col|public.pool_targets.provider_id",
+        "n|col|public.providers.id",
+        "e|uniqueness|public.providers.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "usage"],
+      "writes": [
+        "s|fk|public.usage.usage_workspace_id_workspaces_id_fkey",
+        "n|fk|public.usage.usage_workspace_id_workspaces_id_fkey",
+        "e|fk|public.usage.usage_workspace_id_workspaces_id_fkey",
+        "n|con|public.usage.usage_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.usage",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.usage.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "usage"],
+      "writes": [
+        "s|fk|public.usage.usage_provider_id_providers_id_fkey",
+        "n|fk|public.usage.usage_provider_id_providers_id_fkey",
+        "e|fk|public.usage.usage_provider_id_providers_id_fkey",
+        "n|con|public.usage.usage_provider_id_providers_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.usage",
+        "n|sch|public",
+        "n|tbl|public.providers",
+        "n|sch|public",
+        "n|col|public.usage.provider_id",
+        "n|col|public.providers.id",
+        "e|uniqueness|public.providers.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "workspace_members"],
+      "writes": [
+        "s|fk|public.workspace_members.workspace_members_workspace_id_workspaces_id_fkey",
+        "n|fk|public.workspace_members.workspace_members_workspace_id_workspaces_id_fkey",
+        "e|fk|public.workspace_members.workspace_members_workspace_id_workspaces_id_fkey",
+        "n|con|public.workspace_members.workspace_members_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_members",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspace_members.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "workspace_members"],
+      "writes": [
+        "s|fk|public.workspace_members.workspace_members_provider_id_providers_id_fkey",
+        "n|fk|public.workspace_members.workspace_members_provider_id_providers_id_fkey",
+        "e|fk|public.workspace_members.workspace_members_provider_id_providers_id_fkey",
+        "n|con|public.workspace_members.workspace_members_provider_id_providers_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_members",
+        "n|sch|public",
+        "n|tbl|public.providers",
+        "n|sch|public",
+        "n|col|public.workspace_members.provider_id",
+        "n|col|public.providers.id",
+        "e|uniqueness|public.providers.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "workspace_pools"],
+      "writes": [
+        "s|fk|public.workspace_pools.workspace_pools_workspace_id_workspaces_id_fkey",
+        "n|fk|public.workspace_pools.workspace_pools_workspace_id_workspaces_id_fkey",
+        "e|fk|public.workspace_pools.workspace_pools_workspace_id_workspaces_id_fkey",
+        "n|con|public.workspace_pools.workspace_pools_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_pools",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspace_pools.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "workspace_pools"],
+      "writes": [
+        "s|fk|public.workspace_pools.workspace_pools_pool_id_pools_id_fkey",
+        "n|fk|public.workspace_pools.workspace_pools_pool_id_pools_id_fkey",
+        "e|fk|public.workspace_pools.workspace_pools_pool_id_pools_id_fkey",
+        "n|con|public.workspace_pools.workspace_pools_pool_id_pools_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_pools",
+        "n|sch|public",
+        "n|tbl|public.pools",
+        "n|sch|public",
+        "n|col|public.workspace_pools.pool_id",
+        "n|col|public.pools.id",
+        "e|uniqueness|public.pools.id"
+      ]
+    }
+  ],
+  "ddl": [
+    {
+      "schema": "public",
+      "name": "pool_targets",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "pools",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "providers",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "usage",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "workspace_members",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "workspace_pools",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "workspaces",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "pool_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "provider_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "model",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "position",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "display_name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "description",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "enabled",
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "true",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "strategy",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'least-busy'",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "affinity",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'sticky'",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "max_load_factor",
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "display_name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "description",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "enabled",
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "true",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "base_url",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "api_key",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "headers",
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'{}'",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "day",
+      "type": "date",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "workspace_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "provider_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "model",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "requests",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "1",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "input_tokens",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "output_tokens",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "workspace_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "provider_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "enabled",
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "true",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "models",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_pools",
+      "name": "workspace_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_pools",
+      "name": "pool_id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "slug",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "description",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "enabled",
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "true",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "idx_pool_targets_pool_id_position",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "pool_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "position",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "idx_pool_targets_provider_id",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "provider_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "uq_pools_name",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "name",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "uq_providers_name",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "name",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "idx_usage_provider_id_day",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "provider_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "day",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "idx_usage_workspace_id_day",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "workspace_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "day",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "uq_workspace_members_workspace_id_provider_id",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "workspace_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "provider_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "idx_workspace_members_provider_id",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "provider_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_pools",
+      "name": "idx_workspace_pools_pool_id",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "pool_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "uq_workspaces_slug",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "slug",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "pool_targets_pool_id_pools_id_fkey",
+      "nameExplicit": false,
+      "columns": ["pool_id"],
+      "schemaTo": "public",
+      "tableTo": "pools",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "pool_targets_provider_id_providers_id_fkey",
+      "nameExplicit": false,
+      "columns": ["provider_id"],
+      "schemaTo": "public",
+      "tableTo": "providers",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "usage_workspace_id_workspaces_id_fkey",
+      "nameExplicit": false,
+      "columns": ["workspace_id"],
+      "schemaTo": "public",
+      "tableTo": "workspaces",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "usage_provider_id_providers_id_fkey",
+      "nameExplicit": false,
+      "columns": ["provider_id"],
+      "schemaTo": "public",
+      "tableTo": "providers",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "workspace_members_workspace_id_workspaces_id_fkey",
+      "nameExplicit": false,
+      "columns": ["workspace_id"],
+      "schemaTo": "public",
+      "tableTo": "workspaces",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "workspace_members_provider_id_providers_id_fkey",
+      "nameExplicit": false,
+      "columns": ["provider_id"],
+      "schemaTo": "public",
+      "tableTo": "providers",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_pools",
+      "name": "workspace_pools_workspace_id_workspaces_id_fkey",
+      "nameExplicit": false,
+      "columns": ["workspace_id"],
+      "schemaTo": "public",
+      "tableTo": "workspaces",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_pools",
+      "name": "workspace_pools_pool_id_pools_id_fkey",
+      "nameExplicit": false,
+      "columns": ["pool_id"],
+      "schemaTo": "public",
+      "tableTo": "pools",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_pools",
+      "name": "workspace_pools_pkey",
+      "columns": ["workspace_id", "pool_id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "pool_targets",
+      "name": "pool_targets_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "pools_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "providers",
+      "name": "providers_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "usage",
+      "name": "usage_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "workspace_members",
+      "name": "workspace_members_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "workspaces",
+      "name": "workspaces_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "ck_pools_strategy",
+      "value": "\"strategy\" in ('round-robin', 'least-busy', 'random')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "ck_pools_affinity",
+      "value": "\"affinity\" in ('none', 'sticky')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "public",
+      "table": "pools",
+      "name": "ck_pools_max_load_factor",
+      "value": "\"max_load_factor\" >= 1",
+      "entityType": "checks"
+    }
+  ]
+}

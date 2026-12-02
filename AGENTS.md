@@ -21,6 +21,7 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | --- | --- |
 | `core/` | what every other folder reads: defaults, errors, version |
 | `config/` | env flags and the config store (the JSON files under `DATA_DIR/config`) |
+| `db/` | the Postgres tables (one file each in `tables/`) and their relations; nothing reads them yet (#18) |
 | `http/` | the Express app (`createApp`) and server timeouts; shutdown and static files are `@cubicecho/server-kit/http` |
 | `auth/` | bearer-token and origin guards |
 | `api/` | the admin REST routes under `/api` and their error middleware |
@@ -38,6 +39,8 @@ npm test                 # vitest: server (node), app (jsdom), then the stories 
 npm run storybook        # Storybook dev server (port 6006)
 npx playwright install chromium-headless-shell   # once per machine, for the stories project
 npm run build            # app (vite build); the server runs from its TypeScript sources
+npm run db:generate      # a migration in server/drizzle for changed tables; commit it
+npm run db:up            # a local Postgres 18 for development (port 5440)
 npm run start            # node server/src/index.ts, serving app/dist on port 3000
 docker compose up        # the container, with ./data mounted at /data
 ```
