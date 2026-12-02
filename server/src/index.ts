@@ -1,62 +1,59 @@
+import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
 import { stopOnSignals } from '@cubicecho/server-kit/http';
 import {
-  authDisabledByEnv,
-  dataDir as envDataDir,
-  envToken,
+  databaseUrl,
+  dataDir,
+  dbConnectTimeoutMs,
+  isProduction,
   listenHost,
   listenPort,
-  refusePlaceholderToken,
+  retiredAuthVariables,
 } from './config/env.ts';
-import { ConfigStore } from './config/store.ts';
+import { importFiles } from './config/import.ts';
+import { openDatabase } from './db/client.ts';
 import { createApp } from './http/app.ts';
 import { tuneInbound } from './http/tuning.ts';
-import { UsageStore } from './usage/store.ts';
+import { UsageLog } from './usage/log.ts';
 
-/** Loads the config, starts the HTTP server, and arranges a graceful stop on SIGTERM or SIGINT. */
+/** Prepares the database, starts the HTTP server, and arranges a graceful stop on SIGTERM or SIGINT. */
 async function main(): Promise<void> {
-  refusePlaceholderToken();
-  const dataDir = envDataDir();
-  const store = new ConfigStore(dataDir);
-  await store.init();
-  store.on('change', (state) => {
-    console.log(
-      `[config] changed on disk: ${state.providers.length} provider(s), ${state.workspaces.length} workspace(s)`,
-    );
-  });
-  store.startWatching();
+  const url = databaseUrl();
+  const { db, ensureSchema, close } = openDatabase(url, isProduction());
+  // Before migrating, so a server that is too old is refused with nothing changed.
+  await prepareDatabase(db, { url, isProduction: isProduction(), connectTimeoutMs: dbConnectTimeoutMs() });
+  await ensureSchema();
+  await importFiles(db, dataDir());
 
-  const usage = new UsageStore(dataDir);
-  await usage.init();
-
-  const app = createApp({ store, usage });
-  const port = listenPort(store.getSettings().port);
+  const usage = new UsageLog(db);
+  const app = createApp({ db, usage });
+  const port = listenPort();
   // Unset binds all interfaces (Docker/LAN); set HOST=127.0.0.1 to restrict to localhost.
-  const host = listenHost(store.getSettings().host);
+  const host = listenHost();
   const onListen = () => {
-    console.log(`[server] listening on http://${host ?? 'localhost'}:${port} (data dir: ${dataDir})`);
-    const isOpenByEnv = authDisabledByEnv();
-    const isOpenBySettings = store.getSettings().authEnabled === false;
-    const isTokenFromEnv = envToken() !== undefined;
-    if (isOpenByEnv) {
-      console.warn('[auth] SECURE_LOCAL_NET is on: /api and /v1 are open to this network. Private networks only.');
-    } else if (isOpenBySettings) {
-      console.warn('[auth] authEnabled is false in settings.json: /api and /v1 are open.');
-    } else if (isTokenFromEnv) {
-      console.log('[auth] bearer token from LLM_ROUTER_TOKEN, which overrides settings.json');
-    } else {
-      // The path, never the token: boot logs are kept and shipped, and the token is printed once, when it is generated.
-      console.log(`[auth] bearer token is authToken in ${store.settingsFile}`);
+    console.log(`[server] listening on http://${host ?? 'localhost'}:${port}`);
+    console.warn(
+      '[auth] there is no sign-in yet: anyone who can reach this port can use and change the router. ' +
+        'Run it on a trusted network until #21 brings auth back.',
+    );
+    for (const name of retiredAuthVariables()) {
+      console.warn(`[config] ${name} is set, but 2.0 no longer reads it.`);
     }
   };
-  const httpServer = host ? app.listen(port, host, onListen) : app.listen(port, onListen);
-  tuneInbound(httpServer);
-
-  // The watcher stops first, so a config edit during the drain reloads nothing.
-  // The counts are written last, once the requests that add to them have finished.
-  stopOnSignals(httpServer, { before: () => store.close(), after: () => usage.close() });
+  const server = host === undefined ? app.listen(port, onListen) : app.listen(port, host, onListen);
+  tuneInbound(server);
+  stopOnSignals(server, {
+    after: async () => {
+      await usage.settle();
+      await close();
+    },
+  });
 }
 
-main().catch((err: unknown) => {
-  console.error('[server] could not start:', err);
+main().catch((error: unknown) => {
+  if (error instanceof DatabaseBootError) {
+    console.error(`[db] ${error.message}`);
+  } else {
+    console.error('[server] could not start:', error);
+  }
   process.exit(1);
 });

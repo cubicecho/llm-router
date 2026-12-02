@@ -1,15 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { pool, workspace } from '@/storybook/fixtures';
+import { appRoutes, pool, poolId, workspace, workspaceId, workspaceRow } from '@/storybook/fixtures';
 import { apiRequest } from '@/storybook/mock-api';
 import { PoolsCard } from './pools-card.tsx';
 
-const POOLS_ROUTE = 'GET /api/pools';
-const UPDATE_ROUTE = 'PATCH /api/workspaces/research';
+const SET_POOLS_ROUTE = 'SetWorkspacePools';
+const EMBED = pool({ name: 'embed', enabled: false, affinity: 'none', strategy: 'round-robin' });
 
 const routes = {
-  [POOLS_ROUTE]: [pool(), pool({ name: 'embed', enabled: false, affinity: 'none', strategy: 'round-robin' })],
-  [UPDATE_ROUTE]: () => workspace({ pools: ['qwen3'] }),
+  ...appRoutes({ pools: [pool(), EMBED] }),
+  [SET_POOLS_ROUTE]: () => ({ setWorkspacePools: workspaceRow(workspace({ pools: ['qwen3'] })) }),
 };
 
 const meta = {
@@ -42,7 +42,12 @@ export const ServesAPool: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve qwen3' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { pools: ['qwen3'] }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(SET_POOLS_ROUTE, {
+        workspaceId: workspaceId('research'),
+        poolIds: [poolId('qwen3')],
+      }),
+    );
   },
 };
 
@@ -51,12 +56,17 @@ export const StopsServingAPool: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve qwen3' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { pools: ['embed'] }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(SET_POOLS_ROUTE, {
+        workspaceId: workspaceId('research'),
+        poolIds: [poolId('embed')],
+      }),
+    );
   },
 };
 
 export const WithNoPools: Story = {
-  parameters: { api: { ...routes, [POOLS_ROUTE]: () => [] } },
+  parameters: { api: appRoutes({ pools: [] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('No pools yet.')).toBeVisible();

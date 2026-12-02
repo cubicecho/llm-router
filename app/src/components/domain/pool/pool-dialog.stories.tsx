@@ -1,17 +1,17 @@
 import { ErrorCode, HttpStatus, POOL_DEFAULTS } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { pool } from '@/storybook/fixtures';
+import { pool, poolRow } from '@/storybook/fixtures';
 import { apiError, apiRequest } from '@/storybook/mock-api';
 import { PoolDialog } from './pool-dialog.tsx';
 
-const CREATE_ROUTE = 'POST /api/pools';
-const UPDATE_ROUTE = 'PATCH /api/pools/qwen3';
+const CREATE_ROUTE = 'CreatePool';
+const UPDATE_ROUTE = 'UpdatePool';
 
 const routes = {
   // Functions, so the answers replace the meta's and are not merged into them.
-  [CREATE_ROUTE]: () => pool({ name: 'llama70b', targets: [] }),
-  [UPDATE_ROUTE]: () => pool(),
+  [CREATE_ROUTE]: () => ({ createPool: poolRow(pool({ name: 'llama70b', targets: [] })) }),
+  [UPDATE_ROUTE]: () => ({ updatePool: poolRow(pool()) }),
 };
 
 const meta = {
@@ -47,11 +47,13 @@ export const CreatesAPoolWithBoundedLoad: Story = {
 
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(CREATE_ROUTE, {
-        name: 'llama70b',
-        strategy: 'least-busy',
-        affinity: 'sticky',
-        maxLoadFactor: POOL_DEFAULTS.suggestedLoadFactor,
-        enabled: true,
+        values: {
+          name: 'llama70b',
+          strategy: 'LEAST_BUSY',
+          affinity: 'STICKY',
+          maxLoadFactor: POOL_DEFAULTS.suggestedLoadFactor,
+          enabled: true,
+        },
       }),
     );
     await waitFor(() => expect(body.getByText('Created pool llama70b')).toBeVisible());
@@ -97,11 +99,14 @@ export const EditsAPoolAndTurnsBoundedLoadOff: Story = {
 
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        description: 'Qwen3 32B on both GPU boxes.',
-        strategy: 'round-robin',
-        affinity: 'sticky',
-        maxLoadFactor: null,
-        enabled: true,
+        name: 'qwen3',
+        set: {
+          description: 'Qwen3 32B on both GPU boxes.',
+          strategy: 'ROUND_ROBIN',
+          affinity: 'STICKY',
+          maxLoadFactor: null,
+          enabled: true,
+        },
       }),
     );
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);

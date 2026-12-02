@@ -92,17 +92,19 @@ layout: base.njk
     <p>With Docker:</p>
     <pre class="code"><code>git clone {{ site.repo }}.git
 cd llm-router
-docker compose up --wait     # http://localhost:3000, config in ./data</code></pre>
+docker compose up --wait     # http://localhost:3000, with its own Postgres</code></pre>
 
     <p>Or from source, with Node 26 or newer:</p>
     <pre class="code"><code>npm install
+cp .env.example .env
+npm run db:up                # a local Postgres, in Docker
 npm run dev                  # UI on http://localhost:3000</code></pre>
 
     <p>
-      On first run the server generates a bearer token and prints it once;
-      paste it into the UI when asked. Set <code>LLM_ROUTER_TOKEN</code> to
-      choose it yourself, or <code>SECURE_LOCAL_NET=true</code> to run without
-      one on a network you trust. Then:
+      <strong>2.0 has no auth:</strong> anyone who can reach the port can use
+      your providers and change them, so run it on a network you trust until
+      <a href="{{ site.repo }}/issues/21" rel="noopener">#21</a> brings sign-in
+      and API keys. Then:
     </p>
     <ol>
       <li>
@@ -135,7 +137,7 @@ npm run dev                  # UI on http://localhost:3000</code></pre>
         </tr>
         <tr>
           <th scope="row">API key</th>
-          <td>the router's token</td>
+          <td>any value, such as <code>unused</code>: the router does not check it yet</td>
         </tr>
         <tr>
           <th scope="row">Model</th>
@@ -145,13 +147,12 @@ npm run dev                  # UI on http://localhost:3000</code></pre>
     </table>
 
     <pre class="code"><code>curl http://localhost:3000/w/research/v1/chat/completions \
-  -H "Authorization: Bearer $LLM_ROUTER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model": "ollama/qwen3:32b", "messages": [{"role": "user", "content": "Hello"}]}'</code></pre>
 
     <pre class="code"><code>from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:3000/w/research/v1", api_key="&lt;router token&gt;")
+client = OpenAI(base_url="http://localhost:3000/w/research/v1", api_key="unused")
 client.chat.completions.create(model="ollama/qwen3:32b", messages=[{"role": "user", "content": "Hello"}])</code></pre>
   </div>
 

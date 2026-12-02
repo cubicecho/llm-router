@@ -15,20 +15,23 @@ It is the model-server counterpart of
 
 ## Quick start
 
+The router keeps everything in Postgres 18 or later. From source, with Node 26:
+
 ```bash
 npm install
+cp .env.example .env
+npm run db:up        # a local Postgres, in Docker
 npm run dev          # UI on http://localhost:3000
 ```
 
-On first run the server generates a bearer token, writes it to
-`data/config/settings.json` and prints it once. Paste it into the UI when asked.
-Set `LLM_ROUTER_TOKEN` to choose the token yourself, or `SECURE_LOCAL_NET=true`
-to run without one on a network you trust.
+**2.0 has no auth.** Anyone who can reach its port can use your providers and
+change them, so run it on a network you trust. Sign-in and API keys come back
+in [#21](https://github.com/cubicecho/llm-router/issues/21).
 
 With Docker:
 
 ```bash
-docker compose up --wait     # http://localhost:3000, config in ./data
+docker compose up --wait     # http://localhost:3000, with its own Postgres
 ```
 
 Then, in the UI:
@@ -47,12 +50,11 @@ Then, in the UI:
 | | |
 | --- | --- |
 | Base URL | `http://<host>:3000/w/<slug>/v1` for a workspace, `http://<host>:3000/v1` for every enabled provider |
-| API key | the router's token |
+| API key | any value, e.g. `unused`: the router does not check it yet, but most OpenAI SDKs refuse an empty one |
 | Model | `<provider>/<model>`, e.g. `ollama/qwen3:32b`, or a pool's name, e.g. `qwen3` |
 
 ```bash
 curl http://localhost:3000/w/research/v1/chat/completions \
-  -H "Authorization: Bearer $LLM_ROUTER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model": "ollama/qwen3:32b", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
@@ -60,7 +62,7 @@ curl http://localhost:3000/w/research/v1/chat/completions \
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:3000/w/research/v1", api_key="<router token>")
+client = OpenAI(base_url="http://localhost:3000/w/research/v1", api_key="unused")
 client.chat.completions.create(model="ollama/qwen3:32b", messages=[{"role": "user", "content": "Hello"}])
 ```
 
@@ -68,12 +70,12 @@ client.chat.completions.create(model="ollama/qwen3:32b", messages=[{"role": "use
 
 | Path | Does |
 | --- | --- |
-| `GET /healthz` | `{ ok, version }`, no token needed |
+| `GET /healthz` | `{ ok, version }` |
 | `GET /v1/models`, `GET /v1/models/<id>` | every enabled pool, then the models of every enabled provider |
 | `POST /v1/<anything>` | forwards a JSON request to the provider named in `model`, or to one target of the pool it names |
 | `/w/<slug>/v1/...` | the same, limited to one workspace's members, their allowed models and its pools |
 | `GET /props?model=<id>`, `GET /w/<slug>/props?model=<id>` | forwards to the `/props` of the provider that serves `<provider>/<model>`, for llama.cpp's served window |
-| `/api/...` | the admin API the UI uses: `status`, `settings`, `reload`, `providers`, `workspaces`, `pools`, `usage` |
+| `POST /graphql` | the GraphQL API the UI uses: providers, workspaces, pools and their links, model listings, pool load, `routerStatus`, `usageReport` and `resetUsage` |
 
 Any `POST` with a JSON body that carries a `model` is routed: `chat/completions`,
 `completions`, `embeddings`, `responses` and whatever else the provider
@@ -107,18 +109,17 @@ not their providers are its members. A pool suits several self-hosted servers
 The router counts the requests a provider answered and the tokens it reported
 for them, in and out: per provider, per model, per workspace and per day. The
 Providers and Workspaces pages show each one's totals, a provider's or a
-workspace's page breaks them down by model and by day, and `GET /api/usage`
-returns the same numbers. Counts are kept in `DATA_DIR/usage.json` and last
-across restarts.
+workspace's page breaks them down by model and by day, and the `usageReport`
+query on `/graphql` returns the same numbers. Each answered request is a row in
+Postgres.
 
 - **Per workspace** is what went through that workspace's endpoint
   (`/w/<slug>/v1`). A request to the plain `/v1` counts for its provider and
   for no workspace. Renaming a workspace keeps its counts; deleting it leaves
   them with the providers that answered.
-- **Per day** is the router's own calendar day, in its time zone. A day keeps
-  its own counts for 90 days and is then folded into the totals, so the totals
-  are all-time and the file stays small.
-- **Settings → Reset usage** (`DELETE /api/usage`) sets every count back to
+- **Per day** is the router's own calendar day, in its time zone. The last
+  90 days are listed one by one; the totals are all-time.
+- **Settings → Reset usage** (the `resetUsage` mutation) sets every count back to
   zero. Deleting a provider drops its counts.
 
 The numbers are the provider's own (`usage` in its response). A request whose
@@ -127,39 +128,38 @@ response is not counted.
 
 ## Configuration
 
-Everything is a JSON file under `DATA_DIR/config` (`./data/config` by default),
-written by the UI and safe to edit by hand. Edits are picked up as they are
-saved; **Settings → Reload config** forces it.
-
-```
-config/
-  settings.json              port, authToken, authEnabled, host, allowedOrigins, responseTimeoutMs
-  providers/<name>.json      name, baseUrl, apiKey, headers, enabled, displayName, description
-  workspaces/<slug>.json     name, slug, enabled, description, members, pools
-  pools/<name>.json          name, enabled, strategy, affinity, maxLoadFactor, targets, displayName, description
-```
-
-A workspace's `members` maps a provider name to `{ "enabled": true, "models": [...] }`.
-Leave `models` out to serve everything the provider lists. Its `pools` lists
-pool names. A pool's `targets` is a list of `{ "provider": "gpu-a", "model": "qwen3:32b" }`.
-
-`DATA_DIR/usage.json`, beside `config/`, holds the request and token counts. It
-is the router's to write, not to edit by hand: **Settings → Reset usage**
-starts the counts over.
+Providers, workspaces and pools live in Postgres and are managed from the web
+UI. Everything else is an environment variable, read at start:
 
 | Environment variable | Does |
 | --- | --- |
-| `LLM_ROUTER_TOKEN` | the bearer token; overrides the one in `settings.json` |
-| `SECURE_LOCAL_NET` | `true` disables the token entirely |
-| `DATA_DIR` | where `config/` and `usage.json` live |
-| `PORT` | the port (default 3000) |
+| `DATABASE_URL` | where Postgres is; required |
+| `DB_CONNECT_TIMEOUT_MS` | how long the start waits for Postgres (default 60000) |
+| `DATA_DIR` | where a 1.x router's files are, to import (default `./data`) |
+| `PORT`, `HOST` | the port (default 3000) and interface (default all) |
+| `RESPONSE_TIMEOUT_MS` | how long a provider may take to start answering (default 600000) |
+| `ALLOWED_ORIGINS` | extra browser origins allowed to call `/v1`, separated by commas |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS`, `HTTP_OUTBOUND_KEEP_ALIVE_TIMEOUT_MS` | idle-connection timeouts, see `.env.example` |
+
+### Upgrading from 1.x
+
+Start 2.x with `DATABASE_URL` set and the old `DATA_DIR` in place. With an empty
+database, it imports `config/` and `usage.json` once, and renames them
+`config.imported` and `usage.json.imported`. Those still hold your API keys in
+plaintext, so delete them once you have checked the import.
+
+Settings are not imported: the log names each variable to set. **2.0 has no
+auth**: the token in `settings.json`, `LLM_ROUTER_TOKEN` and `SECURE_LOCAL_NET`
+are not read any more (the log says so when either variable is still set), and
+nothing replaces them. Anyone who can reach the port can use and change the
+router, so run it on a network you trust until
+[#21](https://github.com/cubicecho/llm-router/issues/21) brings sign-in and API
+keys.
 
 ### Secrets
 
-Provider API keys are stored in plaintext in `providers/<name>.json`; the files
-are created with mode 0600. The admin API never returns a key, only whether one
-is set, so the UI can replace or remove a key but not show it. **Extra headers
+Provider API keys are stored in plaintext in Postgres. The GraphQL API never returns a key, only whether one
+is set (`apiKeySet`), so the UI can replace or remove a key but not show it. **Extra headers
 are not treated as secret**: they are returned by the API and shown in the UI,
 so put credentials in the API key field.
 
@@ -189,7 +189,7 @@ so put credentials in the API key field.
   that is not loaded is not asked, since asking could load it. `/props` itself
   is forwarded too, for clients that ask it; a pool's is not answered, since
   its targets can each serve a different window.
-- **A miss under an API path is a JSON 404.** `/api`, `/v1`, `/w/...`,
+- **A miss under an API path is a JSON 404.** `/graphql`, `/v1`, `/w/...`,
   `/props` and `/healthz` never fall back to the web UI, so a client probing
   an API path is not handed `index.html` with a 200.
 - **Usage is read, not computed.** The router copies the counts out of the
@@ -208,9 +208,11 @@ so put credentials in the API key field.
 - **Workspaces choose, they do not configure.** A workspace is a set of
   providers and, per provider, an optional allowlist of models. Keys and URLs
   belong to the provider.
-- **One operator token** guards `/api` and every `/v1`. There are no
-  per-workspace keys, so a workspace limits what a client is offered, not what
-  a holder of the token may reach.
+- **No auth yet.** `/graphql` and every `/v1` are open to anyone who can reach
+  the port; only the origin guard refuses a browser page from another site
+  (DNS rebinding). A workspace limits what a client is offered, not what it may
+  reach. Sign-in and API keys come in
+  [#21](https://github.com/cubicecho/llm-router/issues/21).
 - **A provider that cannot be listed is skipped,** not fatal: `/models` answers
   with what the others list, and the failure is logged and shown in the UI.
   Listings are cached for a minute.

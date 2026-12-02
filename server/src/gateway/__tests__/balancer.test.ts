@@ -1,19 +1,11 @@
-import { PoolAffinity, type PoolConfig, PoolStrategy, type ProviderConfig, poolConfigSchema } from '@llm-router/shared';
+import { PoolAffinity, PoolStrategy } from '@llm-router/shared';
 import { describe, expect, it } from 'vitest';
+import type { PoolRow } from '../../db/schema.ts';
 import { PoolBalancer, type PoolCandidate } from '../balancer.ts';
-
-/**
- * Builds an enabled provider.
- *
- * @param name - Its name.
- * @returns The provider.
- */
-function provider(name: string): ProviderConfig {
-  return { name, enabled: true, baseUrl: `http://${name}.test/v1`, headers: {} };
-}
+import { poolRow, providerRow } from './rows.ts';
 
 const CANDIDATES: PoolCandidate[] = ['gpu-a', 'gpu-b', 'gpu-c'].map((name) => ({
-  provider: provider(name),
+  provider: providerRow(name),
   model: 'llama',
 }));
 
@@ -23,13 +15,8 @@ const CANDIDATES: PoolCandidate[] = ['gpu-a', 'gpu-b', 'gpu-c'].map((name) => ({
  * @param overrides - Fields that differ from a least-busy pool with no affinity.
  * @returns The pool.
  */
-function pool(overrides: Partial<PoolConfig> = {}): PoolConfig {
-  return poolConfigSchema.parse({
-    name: 'llama',
-    strategy: PoolStrategy.LeastBusy,
-    affinity: PoolAffinity.None,
-    ...overrides,
-  });
+function pool(overrides: Partial<PoolRow> = {}): PoolRow {
+  return poolRow('llama', { affinity: PoolAffinity.None, ...overrides });
 }
 
 /**
@@ -40,7 +27,7 @@ function pool(overrides: Partial<PoolConfig> = {}): PoolConfig {
  * @param keys - One affinity key per request; undefined for none.
  * @returns The provider each request went to.
  */
-function place(balancer: PoolBalancer, config: PoolConfig, keys: readonly (string | undefined)[]): string[] {
+function place(balancer: PoolBalancer, config: PoolRow, keys: readonly (string | undefined)[]): string[] {
   return keys.map((key) => balancer.acquire(config, CANDIDATES, key).provider.name);
 }
 
@@ -81,12 +68,12 @@ describe('PoolBalancer in-flight counts', () => {
   it('counts a lease until it is released, once', () => {
     const balancer = new PoolBalancer();
     const lease = balancer.acquire(pool(), CANDIDATES, undefined);
-    expect(balancer.inFlightTo('gpu-a', 'llama')).toBe(1);
+    expect(balancer.inFlightTo('gpu-a-id', 'llama')).toBe(1);
 
     lease.release();
     lease.release();
 
-    expect(balancer.inFlightTo('gpu-a', 'llama')).toBe(0);
+    expect(balancer.inFlightTo('gpu-a-id', 'llama')).toBe(0);
   });
 });
 

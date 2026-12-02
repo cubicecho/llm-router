@@ -1,11 +1,11 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, workspace } from '@/storybook/fixtures';
+import { appRoutes, workspace, workspaceId } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 
-const WORKSPACES_ROUTE = 'GET /api/workspaces';
-const DELETE_ROUTE = 'DELETE /api/workspaces/research';
+const WORKSPACES_ROUTE = 'Workspaces';
+const DELETE_ROUTE = 'DeleteWorkspace';
 
 const meta = {
   title: 'routes/workspaces',
@@ -46,7 +46,7 @@ export const WhileLoading: Story = {
 };
 
 export const WithNoWorkspaces: Story = {
-  parameters: { api: { ...appRoutes(), [WORKSPACES_ROUTE]: () => [] } },
+  parameters: { api: appRoutes({ workspaces: [] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('No workspaces yet')).toBeVisible();
@@ -70,12 +70,11 @@ export const WhenTheWorkspacesFail: Story = {
 
 export const CountsOnlyTheMembersThatAreOn: Story = {
   parameters: {
-    api: {
-      ...appRoutes(),
-      [WORKSPACES_ROUTE]: () => [
+    api: appRoutes({
+      workspaces: [
         workspace({ enabled: false, members: { ollama: { enabled: true }, openrouter: { enabled: false } } }),
       ],
-    },
+    }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -105,14 +104,14 @@ export const OpensTheEditDialogOfARow: Story = {
 };
 
 export const DeletesAWorkspaceAfterConfirming: Story = {
-  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: { deleteWorkspace: { id: workspaceId('research') } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete Research' }));
     const confirm = within(await body.findByRole('alertdialog', { name: 'Delete workspace Research?' }));
     await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, { slug: 'research' }));
     await waitFor(() => expect(body.getByText('Deleted workspace Research')).toBeVisible());
   },
 };

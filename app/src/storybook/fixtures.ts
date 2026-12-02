@@ -1,6 +1,4 @@
 import {
-  type EditableSettings,
-  editableSettingsSchema,
   type ModelsResponse,
   modelsResponseSchema,
   type PoolLoad,
@@ -10,9 +8,7 @@ import {
   poolLoadSchema,
   poolStatusSchema,
   providerStatusSchema,
-  type ReloadResponse,
   type RouterStatus,
-  reloadResponseSchema,
   routerStatusSchema,
   type UsageResponse,
   usageResponseSchema,
@@ -20,10 +16,12 @@ import {
   type WorkspaceUsage,
   workspaceStatusSchema,
 } from '@llm-router/shared';
+import { poolEnumsOf } from '@/lib/api';
 import type { ApiRoutes } from './mock-api.ts';
 
-// Every fixture is read through the shared schema for its shape, so a story's server
-// cannot answer with something the real one would not.
+// Each builder returns what the app reads (a ProviderStatus, a WorkspaceStatus), parsed through the shared schema for
+// its shape. The `…Row` helpers and `appRoutes` turn those into GraphQL `data`, which the mock runs through the real
+// schema, so a story's server cannot answer with something the real one would not.
 
 /**
  * Builds a local provider that needs no key.
@@ -155,22 +153,6 @@ export function routerStatus(overrides: Partial<RouterStatus> = {}): RouterStatu
     uptimeSeconds: 3725,
     providerCount: 2,
     workspaceCount: 1,
-    authEnabled: true,
-    ...overrides,
-  });
-}
-
-/**
- * Builds the editable settings.
- *
- * @param [overrides] - Any setting to replace.
- * @returns The settings, parsed through the shared schema.
- */
-export function settings(overrides: Partial<EditableSettings> = {}): EditableSettings {
-  return editableSettingsSchema.parse({
-    responseTimeoutMs: 600_000,
-    authEnabled: true,
-    allowedOrigins: [],
     ...overrides,
   });
 }
@@ -212,33 +194,187 @@ export function usage(overrides: Partial<UsageResponse> = {}): UsageResponse {
   return usageResponseSchema.parse({ providers: [LOCAL_USAGE], workspaces: [RESEARCH_USAGE], ...overrides });
 }
 
-/** What a reload answers. */
-export const RELOADED: ReloadResponse = reloadResponseSchema.parse({
-  reloaded: true,
-  providerCount: 2,
-  workspaceCount: 1,
-});
+/**
+ * The id a fixture provider has.
+ *
+ * @param name - The provider's name.
+ * @returns Its id; the mock's UUID scalar takes any text, so it reads as what it names.
+ */
+export function providerId(name: string): string {
+  return `provider-${name}`;
+}
+
+/**
+ * The id a fixture workspace has.
+ *
+ * @param slug - The workspace's slug.
+ * @returns Its id.
+ */
+export function workspaceId(slug: string): string {
+  return `workspace-${slug}`;
+}
+
+/**
+ * The id a fixture pool has.
+ *
+ * @param name - The pool's name.
+ * @returns Its id.
+ */
+export function poolId(name: string): string {
+  return `pool-${name}`;
+}
+
+/**
+ * Turns a provider into the row GraphQL answers with.
+ *
+ * @param provider - The provider as the app reads it.
+ * @returns The row.
+ */
+export function providerRow(provider: ProviderStatus) {
+  return {
+    ...provider,
+    id: providerId(provider.name),
+    displayName: provider.displayName ?? null,
+    description: provider.description ?? null,
+  };
+}
+
+/**
+ * Turns a workspace into the row GraphQL answers with, its members and pools nested.
+ *
+ * @param workspace - The workspace as the app reads it.
+ * @returns The row.
+ */
+export function workspaceRow(workspace: WorkspaceStatus) {
+  return {
+    ...workspace,
+    id: workspaceId(workspace.slug),
+    description: workspace.description ?? null,
+    members: Object.entries(workspace.members).map(([name, member]) => ({
+      workspaceId: workspaceId(workspace.slug),
+      enabled: member.enabled,
+      models: member.models ?? null,
+      provider: { name },
+    })),
+    pools: workspace.pools.map((name) => ({ name })),
+  };
+}
+
+/**
+ * Turns a pool into the row GraphQL answers with, its targets nested.
+ *
+ * @param pool - The pool as the app reads it.
+ * @returns The row.
+ */
+export function poolRow(pool: PoolStatus) {
+  return {
+    ...pool,
+    ...poolEnumsOf(pool),
+    id: poolId(pool.name),
+    displayName: pool.displayName ?? null,
+    description: pool.description ?? null,
+    maxLoadFactor: pool.maxLoadFactor ?? null,
+    targets: pool.targets.map(({ provider, model }) => ({
+      poolId: poolId(pool.name),
+      model,
+      provider: { name: provider },
+    })),
+  };
+}
+
+/**
+ * Turns the usage the app reads into the report GraphQL answers with.
+ *
+ * @param report - The usage.
+ * @returns The `usageReport` field's value.
+ */
+export function usageReport(report: UsageResponse) {
+  return {
+    providers: report.providers.map(({ provider, models: byModel, ...summary }) => ({
+      ...summary,
+      name: provider,
+      models: byModel.map((model) => ({ ...model, provider })),
+    })),
+    workspaces: report.workspaces.map(({ workspace: slug, ...summary }) => ({ ...summary, name: slug })),
+  };
+}
+
+/** What a story's server holds: every row and listing the app's reads are answered from. */
+export interface FixtureServer {
+  status: RouterStatus;
+  providers: ProviderStatus[];
+  workspaces: WorkspaceStatus[];
+  pools: PoolStatus[];
+  /** Each provider's listing, by its name. A provider without one answers an error. */
+  providerModels: Record<string, ModelsResponse>;
+  /** Each workspace's listing, by its slug. */
+  workspaceModels: Record<string, ModelsResponse>;
+  /** Every pool's load. */
+  poolLoad: PoolLoad;
+  usage: UsageResponse;
+}
+
+/** The variables of an operation that names a row, as a mocked answer is handed them. */
+interface ByName {
+  body: { name?: string; slug?: string; id?: string };
+}
 
 /**
  * Builds the answers of a server with two providers, one workspace and one pool, for a story about a page.
  *
- * @returns The routes every page reads; spread it and replace a key to change one answer.
+ * @param [overrides] - Any part of what the server holds to replace.
+ * @returns The answers to every read the app makes, each from what the server holds; spread it and replace a key to
+ * change one operation's answer.
  */
-export function appRoutes(): ApiRoutes {
+export function appRoutes(overrides: Partial<FixtureServer> = {}): ApiRoutes {
+  const server: FixtureServer = {
+    status: routerStatus(),
+    providers: [localProvider(), hostedProvider()],
+    workspaces: [workspace()],
+    pools: [pool()],
+    providerModels: { ollama: LOCAL_MODELS, openrouter: HOSTED_MODELS },
+    workspaceModels: { research: WORKSPACE_MODELS },
+    poolLoad: POOL_LOAD,
+    usage: usage(),
+    ...overrides,
+  };
+  const providerById = ({ body }: ByName) => server.providers.find((row) => providerId(row.name) === body.id);
+  const workspaceById = ({ body }: ByName) => server.workspaces.find((row) => workspaceId(row.slug) === body.id);
+  const workspaceRows = server.workspaces.map(workspaceRow);
+  const poolRows = server.pools.map(poolRow);
   return {
-    'GET /api/status': routerStatus(),
-    'GET /api/settings': settings(),
-    'GET /api/providers': [localProvider(), hostedProvider()],
-    'GET /api/providers/ollama': localProvider(),
-    'GET /api/providers/openrouter': hostedProvider(),
-    'GET /api/providers/ollama/models': LOCAL_MODELS,
-    'GET /api/providers/openrouter/models': HOSTED_MODELS,
-    'GET /api/workspaces': [workspace()],
-    'GET /api/workspaces/research': workspace(),
-    'GET /api/workspaces/research/models': WORKSPACE_MODELS,
-    'GET /api/pools': [pool()],
-    'GET /api/pools/qwen3': pool(),
-    'GET /api/pools/qwen3/load': POOL_LOAD,
-    'GET /api/usage': usage(),
+    RouterStatus: { routerStatus: server.status },
+    RowIds: {
+      providers: server.providers.map(providerRow),
+      workspaces: workspaceRows,
+      pools: poolRows,
+    },
+    Providers: { providers: server.providers.map(providerRow) },
+    Provider: ({ body }: ByName) => {
+      const found = server.providers.find((row) => row.name === body.name);
+      return { provider: found === undefined ? null : providerRow(found) };
+    },
+    ProviderModels: (request: ByName) => ({
+      providerModels: server.providerModels[providerById(request)?.name ?? ''] ?? null,
+    }),
+    Workspaces: {
+      workspaces: workspaceRows,
+      workspaceMembers: workspaceRows.flatMap((row) => row.members),
+      workspacePools: workspaceRows.flatMap((row) => row.pools.map((link) => ({ workspaceId: row.id, pool: link }))),
+    },
+    Workspace: ({ body }: ByName) => {
+      const found = server.workspaces.find((row) => row.slug === body.slug);
+      return { workspace: found === undefined ? null : workspaceRow(found) };
+    },
+    WorkspaceModels: (request: ByName) => ({
+      workspaceModels: server.workspaceModels[workspaceById(request)?.slug ?? ''] ?? null,
+    }),
+    Pools: { pools: poolRows, poolTargets: poolRows.flatMap((row) => row.targets) },
+    Pool: ({ body }: ByName) => {
+      const found = server.pools.find((row) => row.name === body.name);
+      return { pool: found === undefined ? null : poolRow(found) };
+    },
+    PoolLoad: { poolLoad: server.poolLoad.targets },
+    UsageReport: { usageReport: usageReport(server.usage) },
   };
 }

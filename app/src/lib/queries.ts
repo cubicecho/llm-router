@@ -2,16 +2,13 @@ import type {
   CreatePoolRequest,
   CreateProviderRequest,
   CreateWorkspaceRequest,
-  EditableSettings,
   ModelsResponse,
   PoolLoad,
   PoolStatus,
   ProviderStatus,
-  ReloadResponse,
   RouterStatus,
   UpdatePoolRequest,
   UpdateProviderRequest,
-  UpdateSettingsRequest,
   UpdateWorkspaceRequest,
   UsageResponse,
   WorkspaceStatus,
@@ -32,7 +29,6 @@ const WORKSPACE_MODELS_SEGMENT = 'models';
 /** Every query key the app uses; a key that starts with another is invalidated along with it. */
 export const queryKeys = {
   status: ['status'] as const,
-  settings: ['settings'] as const,
   providers: ['providers'] as const,
   provider: (name: string) => ['providers', name] as const,
   providerModels: (name: string) => ['providers', name, 'models'] as const,
@@ -79,15 +75,6 @@ export function useUsage(): Query<UsageResponse> {
     queryFn: api.getUsage,
     refetchInterval: POLLING_DEFAULTS.usageMs,
   });
-}
-
-/**
- * Reads the settings the UI may change.
- *
- * @returns The query; `data` is the editable settings.
- */
-export function useSettings(): Query<EditableSettings> {
-  return useQuery({ queryKey: queryKeys.settings, queryFn: api.getSettings });
 }
 
 /**
@@ -308,7 +295,7 @@ export function useUpdateWorkspace(): Mutation<WorkspaceStatus, UpdateWorkspaceR
     onSuccess: (saved) => {
       // Held at once, not after the refetch: the next change is built on the workspace on screen.
       queryClient.setQueryData(queryKeys.workspace(saved.slug), saved);
-      // A rename moves the workspace's counts to its new slug.
+      // A new slug moves the workspace's counts, which are reported under it.
       invalidate(...WORKSPACE_CHANGE_KEYS, queryKeys.usage);
     },
   });
@@ -370,33 +357,6 @@ export function useDeletePool(): Mutation<void, string> {
   return useMutation({
     mutationFn: (name: string) => api.deletePool(name),
     onSuccess: () => invalidate(...POOL_CHANGE_KEYS),
-  });
-}
-
-/**
- * Changes router settings.
- *
- * @returns The mutation; takes the settings to change, yields them as saved, and invalidates the settings and
- * the router status.
- */
-export function useUpdateSettings(): Mutation<EditableSettings, UpdateSettingsRequest> {
-  const invalidate = useInvalidate();
-  return useMutation({
-    mutationFn: (body: UpdateSettingsRequest) => api.updateSettings(body),
-    onSuccess: () => invalidate(queryKeys.settings, queryKeys.status),
-  });
-}
-
-/**
- * Makes the router re-read its config files.
- *
- * @returns The mutation; takes nothing, yields the reload result, and invalidates every query in the cache.
- */
-export function useReloadConfig(): Mutation<ReloadResponse> {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.reloadConfig(),
-    onSuccess: () => queryClient.invalidateQueries(),
   });
 }
 

@@ -1,18 +1,18 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { workspace } from '@/storybook/fixtures';
+import { workspace, workspaceRow } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 import { WorkspaceDialog } from './workspace-dialog.tsx';
 
-const CREATE_ROUTE = 'POST /api/workspaces';
-const UPDATE_ROUTE = 'PATCH /api/workspaces/research';
+const CREATE_ROUTE = 'CreateWorkspace';
+const UPDATE_ROUTE = 'UpdateWorkspace';
 const BACKEND = workspace({ name: 'Backend', slug: 'backend', path: '/w/backend/v1', members: {} });
 
 const routes = {
   // A function, so the answer replaces the meta's and is not merged into it.
-  [CREATE_ROUTE]: () => BACKEND,
-  [UPDATE_ROUTE]: () => workspace(),
+  [CREATE_ROUTE]: () => ({ createWorkspace: workspaceRow(BACKEND) }),
+  [UPDATE_ROUTE]: () => ({ updateWorkspace: workspaceRow(workspace()) }),
 };
 
 const meta = {
@@ -44,9 +44,7 @@ export const CreatesAWorkspace: Story = {
 
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(CREATE_ROUTE, {
-        name: 'Backend',
-        description: 'Team models',
-        enabled: true,
+        values: { name: 'Backend', slug: 'backend', description: 'Team models', enabled: true },
       }),
     );
     await waitFor(() => expect(body.getByText('Created workspace Backend')).toBeVisible());
@@ -82,9 +80,8 @@ export const EditsAnExistingWorkspace: Story = {
     // The members are left out, so the server keeps them.
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        name: 'Research',
-        description: 'Models for the research agents.',
-        enabled: false,
+        slug: 'research',
+        set: { name: 'Research', description: 'Models for the research agents.', enabled: false },
       }),
     );
     await waitFor(() => expect(body.getByText('Saved workspace Research')).toBeVisible());
@@ -99,20 +96,79 @@ export const ClearsTheDescription: Story = {
     const dialog = within(await body.findByRole('dialog', { name: 'Edit Research' }));
     await userEvent.clear(dialog.getByRole('textbox', { name: /^Description/ }));
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
-    // Sent empty rather than left out, which the server would read as "keep the old one".
+    // Sent as cleared rather than left out, which the server would read as "keep the old one".
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, expect.objectContaining({ description: '' })),
+      expect(apiRequest).toHaveBeenCalledWith(
+        UPDATE_ROUTE,
+        expect.objectContaining({ set: expect.objectContaining({ description: null }) }),
+      ),
     );
   },
 };
 
-export const WarnsThatRenamingMovesTheUrl: Story = {
+export const TakesATypedSlugOverTheName: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole('dialog', { name: 'New workspace' }));
+    await userEvent.type(dialog.getByRole('textbox', { name: /^Workspace name/ }), 'Backend');
+    await userEvent.type(dialog.getByRole('textbox', { name: /^URL slug/ }), 'be');
+    await expect(dialog.getByText('/w/be/v1')).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(CREATE_ROUTE, { values: expect.objectContaining({ slug: 'be' }) }),
+    );
+  },
+};
+
+export const RejectsASlugThatMakesNoUrl: Story = {
+  play: async ({ args, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole('dialog', { name: 'New workspace' }));
+    await userEvent.type(dialog.getByRole('textbox', { name: /^Workspace name/ }), 'Backend');
+    const slug = dialog.getByRole('textbox', { name: /^URL slug/ });
+    await userEvent.type(slug, 'Back End');
+    await userEvent.click(dialog.getByRole('button', { name: 'Create workspace' }));
+    await expect(await dialog.findByText(/^Use lowercase letters, digits, dots/)).toBeVisible();
+    await expect(slug).toBeInvalid();
+    await expect(apiRequest).not.toHaveBeenCalledWith(CREATE_ROUTE, expect.anything());
+    await expect(args.onOpenChange).not.toHaveBeenCalled();
+  },
+};
+
+export const KeepsTheUrlWhenRenamed: Story = {
   args: { workspace: workspace() },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const dialog = within(await body.findByRole('dialog', { name: 'Edit Research' }));
     await userEvent.type(dialog.getByRole('textbox', { name: /^Workspace name/ }), ' Lab');
-    await expect(dialog.getByText('/w/research-lab/v1 (renaming moves the URL)')).toBeVisible();
+    await expect(dialog.getByText('/w/research/v1')).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        set: expect.not.objectContaining({ slug: expect.anything() }),
+      }),
+    );
+  },
+};
+
+export const WarnsThatChangingTheSlugMovesTheUrl: Story = {
+  args: { workspace: workspace() },
+  play: async ({ args, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole('dialog', { name: 'Edit Research' }));
+    const slug = dialog.getByRole('textbox', { name: /^URL slug/ });
+    await expect(slug).toHaveValue('research');
+    await userEvent.type(slug, '-lab');
+    await expect(dialog.getByText('/w/research-lab/v1 (changing the slug moves the URL)')).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        set: expect.objectContaining({ slug: 'research-lab' }),
+      }),
+    );
+    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
   },
 };
 

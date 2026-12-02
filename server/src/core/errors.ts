@@ -59,8 +59,6 @@ export const INTERNAL_ERROR_MESSAGE = 'Internal server error';
 
 /** Builds a 400 for input the caller got wrong. */
 export const badInput = factoryFor(ErrorCode.BadUserInput);
-/** Builds a 401 for a missing or wrong credential. */
-export const unauthenticated = factoryFor(ErrorCode.Unauthenticated);
 /** Builds a 403 for a request that is not allowed. */
 export const forbidden = factoryFor(ErrorCode.Forbidden);
 /** Builds a 404 for something that does not exist. */

@@ -1,33 +1,22 @@
-import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import {
-  ErrorCode,
-  HttpStatus,
-  PoolAffinity,
-  PoolStrategy,
-  type ProviderConfig,
-  poolConfigSchema,
-} from '@llm-router/shared';
+import { ErrorCode, HttpStatus, PoolAffinity, PoolStrategy } from '@llm-router/shared';
 import express from 'express';
 import request from 'supertest';
+import { Response } from 'undici';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UsageStore } from '../../usage/store.ts';
+import type { ServedBy, UsageLog } from '../../usage/log.ts';
+import type { ReportedUsage } from '../../usage/reader.ts';
 import { PoolBalancer } from '../balancer.ts';
 import type { EndpointScope } from '../endpoint-scope.ts';
 import { ModelNotFoundError, openAiErrorMiddleware } from '../openai-error.ts';
 import { type PoolRouting, proxyToProvider, routeBody, StreamUsageRefusals, withStreamUsage } from '../proxy.ts';
 import type { UpstreamFetch, UpstreamRequest } from '../upstream-fetch.ts';
+import { poolRow, providerRow } from './rows.ts';
 
-const ALPHA: ProviderConfig = { name: 'alpha', enabled: true, baseUrl: 'http://alpha.test/v1', headers: {} };
-const BETA: ProviderConfig = { name: 'beta', enabled: true, baseUrl: 'http://beta.test/v1', headers: {} };
-const SHARED = poolConfigSchema.parse({
-  name: 'shared',
-  strategy: PoolStrategy.RoundRobin,
-  affinity: PoolAffinity.None,
-});
+const ALPHA = providerRow('alpha');
+const BETA = providerRow('beta');
+const SHARED = poolRow('shared', { strategy: PoolStrategy.RoundRobin, affinity: PoolAffinity.None });
 const SCOPE: EndpointScope = {
   label: 'the test endpoint',
   members: [{ provider: ALPHA, allowedModels: ['small'] }],
@@ -39,7 +28,7 @@ const SCOPE: EndpointScope = {
         { provider: BETA, model: 'big' },
       ],
     },
-    { pool: poolConfigSchema.parse({ name: 'dark' }), candidates: [] },
+    { pool: poolRow('dark'), candidates: [] },
   ],
 };
 const CHAT_BODY = { model: 'alpha/small', messages: [] };
@@ -91,11 +80,11 @@ describe('routeBody with a pool', () => {
   it('holds the target slot until it is released', () => {
     const shared = routing();
     const routed = routeBody(SCOPE, { model: 'shared' }, shared);
-    expect(shared.balancer.inFlightTo('alpha', 'small')).toBe(1);
+    expect(shared.balancer.inFlightTo('alpha-id', 'small')).toBe(1);
 
     routed.release();
 
-    expect(shared.balancer.inFlightTo('alpha', 'small')).toBe(0);
+    expect(shared.balancer.inFlightTo('alpha-id', 'small')).toBe(0);
   });
 
   it('keeps a sticky pool on one target for one session', () => {
@@ -150,8 +139,8 @@ describe('StreamUsageRefusals', () => {
 });
 
 describe('proxyToProvider', () => {
-  let dataDir: string;
-  let usage: UsageStore;
+  let counted: { served: ServedBy; reported: ReportedUsage | undefined }[];
+  const usage: Pick<UsageLog, 'record'> = { record: (served, reported) => counted.push({ served, reported }) };
   let sent: { url: string; request: UpstreamRequest }[];
   let balancer: PoolBalancer;
   let streamUsageRefusals: StreamUsageRefusals;
@@ -181,18 +170,15 @@ describe('proxyToProvider', () => {
   };
   const jsonAnswer: UpstreamFetch = async () => Response.json({ usage: { prompt_tokens: 3, completion_tokens: 2 } });
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    dataDir = await mkdtemp(path.join(tmpdir(), 'llm-router-proxy-'));
-    usage = new UsageStore(dataDir);
+    counted = [];
     sent = [];
     balancer = new PoolBalancer();
     streamUsageRefusals = new StreamUsageRefusals();
   });
 
-  afterEach(async () => {
-    await usage.close();
-    await rm(dataDir, { recursive: true, force: true });
+  afterEach(() => {
     vi.restoreAllMocks();
   });
 
@@ -215,8 +201,8 @@ describe('proxyToProvider', () => {
 
     expect(sent.map(({ url }) => url)).toEqual(['http://alpha.test/v1/chat/completions']);
     expect(JSON.parse(sent[0]?.request.body ?? '')).toMatchObject({ model: 'small' });
-    expect(usage.snapshot().providers).toMatchObject([{ provider: 'alpha', models: [{ upstreamId: 'small' }] }]);
-    expect(balancer.inFlightTo('alpha', 'small')).toBe(0);
+    expect(counted).toMatchObject([{ served: { providerId: 'alpha-id', upstreamId: 'small' } }]);
+    expect(balancer.inFlightTo('alpha-id', 'small')).toBe(0);
   });
 
   it('frees the pool slot when the provider cannot be reached', async () => {
@@ -226,7 +212,7 @@ describe('proxyToProvider', () => {
     const res = await request(proxyApp(unreachable)).post('/chat/completions').send({ model: 'shared' });
 
     expect(res.status).toBe(HttpStatus.BadGateway);
-    expect(balancer.inFlightTo('alpha', 'small')).toBe(0);
+    expect(balancer.inFlightTo('alpha-id', 'small')).toBe(0);
   });
 
   it('passes the provider status and headers through, without the ones that describe its connection', async () => {
@@ -240,7 +226,7 @@ describe('proxyToProvider', () => {
     expect(res.body).toEqual({ error: 'slow down' });
     expect(res.headers['x-request-id']).toBe('abc');
     expect(res.headers['content-encoding']).toBeUndefined();
-    expect(usage.snapshot().providers).toEqual([]);
+    expect(counted).toEqual([]);
   });
 
   describe('a provider that refuses stream_options', () => {
@@ -272,7 +258,7 @@ describe('proxyToProvider', () => {
         { model: 'small', stream: true },
       ]);
       expect(streamUsageRefusals.has(ALPHA)).toBe(true);
-      expect(usage.snapshot().providers).toMatchObject([{ provider: 'alpha', requests: 2, inputTokens: 0 }]);
+      expect(counted).toMatchObject([{ served: { providerId: 'alpha-id' } }, { served: { providerId: 'alpha-id' } }]);
     });
 
     it('keeps the client’s other stream options on the second try', async () => {
@@ -317,7 +303,7 @@ describe('proxyToProvider', () => {
     const answer: UpstreamFetch = async () => new Response(null, { status: HttpStatus.NoContent });
     const res = await request(proxyApp(answer)).post('/chat/completions').send(CHAT_BODY);
     expect(res.status).toBe(HttpStatus.NoContent);
-    expect(usage.snapshot().providers).toMatchObject([{ provider: 'alpha', requests: 1, inputTokens: 0 }]);
+    expect(counted).toMatchObject([{ served: { providerId: 'alpha-id' } }]);
   });
 
   it('cuts the connection when the stream breaks, and still counts the request', async () => {
@@ -336,7 +322,7 @@ describe('proxyToProvider', () => {
     const answer: UpstreamFetch = async () =>
       new Response(broken, { headers: { 'content-type': 'text/event-stream' } });
     await expect(request(proxyApp(answer)).post('/chat/completions').send(CHAT_BODY)).rejects.toThrow();
-    expect(usage.snapshot().providers).toMatchObject([{ provider: 'alpha', requests: 1 }]);
+    expect(counted).toMatchObject([{ served: { providerId: 'alpha-id' } }]);
   });
 
   it('logs a provider stream that breaks', async () => {
@@ -375,7 +361,7 @@ describe('proxyToProvider', () => {
     });
     await response.body?.getReader().read();
     client.abort();
-    await vi.waitFor(() => expect(usage.snapshot().providers).toMatchObject([{ provider: 'alpha', requests: 1 }]));
+    await vi.waitFor(() => expect(counted).toMatchObject([{ served: { providerId: 'alpha-id' } }]));
     expect(console.warn).not.toHaveBeenCalled();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });

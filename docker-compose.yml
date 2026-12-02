@@ -4,21 +4,23 @@ services:
     image: llm-router
     depends_on:
       postgres: { condition: service_healthy }
+    # There is no auth until #21: publish the port on a trusted network only.
     ports:
       - '3000:3000'
     volumes:
-      # Config files — hand-editable on the host; apply edits with
-      # POST /api/reload (or the Settings page).
+      # Only for moving from 1.x: its config and usage files are imported on
+      # the first start, and renamed. Safe to remove after that.
       - ./data:/data
     environment:
-      # Set a bearer token, OR set SECURE_LOCAL_NET=true to disable auth on a
-      # trusted local network. If neither is set, a token is generated into
-      # data/config/settings.json on first run and printed to the logs.
-      LLM_ROUTER_TOKEN: ${LLM_ROUTER_TOKEN:-}
-      SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
+      # Required. Where the router keeps everything.
+      DATABASE_URL: postgres://llm_router:${POSTGRES_PASSWORD:-llm_router}@postgres:5432/llm_router
+      # How long a provider may take to start answering, in ms (default 600000).
+      RESPONSE_TIMEOUT_MS: ${RESPONSE_TIMEOUT_MS:-}
+      # Extra browser origins allowed to call /v1, separated by commas.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
     restart: unless-stopped
     healthcheck:
-      # /healthz needs no token and answers 200 once the server is listening.
+      # /healthz answers 200 once the server is listening and Postgres answers.
       test:
         [
           'CMD',

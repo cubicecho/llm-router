@@ -1,5 +1,5 @@
-// DTOs for the management REST API (/api/*). Every endpoint requires `Authorization: Bearer <token>` unless auth is
-// disabled.
+// The shapes the web UI works in: what it reads from /graphql and what it sends to change a provider, workspace or
+// pool, keyed by names and slugs as its routes are. Also the error envelopes the server's doors answer with.
 import { z } from 'zod';
 import {
   httpUrlSchema,
@@ -18,7 +18,7 @@ import {
 import { NAME_DEFAULTS } from './defaults.ts';
 import { ErrorCode } from './wire.ts';
 
-/** A provider as the API returns it: its stored config without the key, plus whether one is stored. */
+/** A provider as the UI reads it: its stored config without the key, plus whether one is stored. */
 export const providerStatusSchema = providerConfigSchema.omit({ apiKey: true }).extend({
   /** True when an API key is stored. The key itself is write-only. */
   apiKeySet: z.boolean(),
@@ -26,7 +26,7 @@ export const providerStatusSchema = providerConfigSchema.omit({ apiKey: true }).
 /** A provider's stored config without its key. */
 export type ProviderStatus = z.infer<typeof providerStatusSchema>;
 
-/** Body of the create-provider request. */
+/** What the UI sends to add a provider. */
 export const createProviderRequestSchema = z.object({
   /** The prefix of the provider's model ids. */
   name: providerNameSchema,
@@ -38,10 +38,10 @@ export const createProviderRequestSchema = z.object({
   apiKey: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
 });
-/** Body of the create-provider request. */
+/** What the UI sends to add a provider. */
 export type CreateProviderRequest = z.infer<typeof createProviderRequestSchema>;
 
-/** Body of the update-provider request; an absent key is left unchanged. */
+/** What the UI sends to change a provider; an absent key is left unchanged. */
 export const updateProviderRequestSchema = z.object({
   /** An empty string clears it. */
   displayName: z.string().optional(),
@@ -54,7 +54,7 @@ export const updateProviderRequestSchema = z.object({
   /** Full replacement of the headers when provided. */
   headers: z.record(z.string(), z.string()).optional(),
 });
-/** Body of the update-provider request. */
+/** What the UI sends to change a provider. */
 export type UpdateProviderRequest = z.infer<typeof updateProviderRequestSchema>;
 
 /** One model an endpoint serves. */
@@ -145,15 +145,15 @@ export const workspaceUsageSchema = tokenUsageSchema.extend({
 /** The usage of one workspace's endpoint. */
 export type WorkspaceUsage = z.infer<typeof workspaceUsageSchema>;
 
-/** What `GET /api/usage` answers: every provider that has been called, and every workspace that has been called through. */
+/** The request and token counts: every provider that has been called, and every workspace that has been called through. */
 export const usageResponseSchema = z.object({
   providers: z.array(providerUsageSchema),
   workspaces: z.array(workspaceUsageSchema),
 });
-/** What `GET /api/usage` answers. */
+/** The request and token counts. */
 export type UsageResponse = z.infer<typeof usageResponseSchema>;
 
-/** A workspace as returned by the API: its stored config plus the derived endpoint path. */
+/** A workspace as the UI reads it: its stored config plus the derived endpoint path. */
 export const workspaceStatusSchema = workspaceConfigSchema.extend({
   /** Path of the workspace's OpenAI base URL, e.g. "/w/my-workspace/v1". */
   path: z.string(),
@@ -161,7 +161,7 @@ export const workspaceStatusSchema = workspaceConfigSchema.extend({
 /** A workspace's stored config plus its endpoint path. */
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
-/** Body of the create-workspace request. */
+/** What the UI sends to create a workspace. */
 export const createWorkspaceRequestSchema = z.object({
   name: z.string().min(1).max(NAME_DEFAULTS.workspaceNameMaxLength),
   /** Slug for the URL; derived from `name` when omitted. */
@@ -173,12 +173,14 @@ export const createWorkspaceRequestSchema = z.object({
   /** The names of the pools the workspace serves. */
   pools: z.array(poolNameSchema).optional(),
 });
-/** Body of the create-workspace request. */
+/** What the UI sends to create a workspace. */
 export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema>;
 
-/** Body of the update-workspace request; an absent key is left unchanged. */
+/** What the UI sends to change a workspace; an absent key is left unchanged. */
 export const updateWorkspaceRequestSchema = z.object({
   name: z.string().min(1).max(NAME_DEFAULTS.workspaceNameMaxLength).optional(),
+  /** A new slug, which moves the workspace's endpoint. A rename alone keeps it. */
+  newSlug: workspaceSlugSchema.optional(),
   enabled: z.boolean().optional(),
   /** An empty string clears it. */
   description: z.string().optional(),
@@ -187,15 +189,15 @@ export const updateWorkspaceRequestSchema = z.object({
   /** Full replacement of the pool list when provided. */
   pools: z.array(poolNameSchema).optional(),
 });
-/** Body of the update-workspace request. */
+/** What the UI sends to change a workspace. */
 export type UpdateWorkspaceRequest = z.infer<typeof updateWorkspaceRequestSchema>;
 
-/** A pool as the API returns it: its stored config. */
+/** A pool as the UI reads it: its stored config. */
 export const poolStatusSchema = poolConfigSchema;
 /** A pool's stored config. */
 export type PoolStatus = z.infer<typeof poolStatusSchema>;
 
-/** Body of the create-pool request. */
+/** What the UI sends to create a pool. */
 export const createPoolRequestSchema = z.object({
   /** The model id clients ask for. */
   name: poolNameSchema,
@@ -208,10 +210,10 @@ export const createPoolRequestSchema = z.object({
   maxLoadFactor: z.number().min(MIN_LOAD_FACTOR).optional(),
   targets: z.array(poolTargetSchema).optional(),
 });
-/** Body of the create-pool request. */
+/** What the UI sends to create a pool. */
 export type CreatePoolRequest = z.infer<typeof createPoolRequestSchema>;
 
-/** Body of the update-pool request; an absent key is left unchanged. */
+/** What the UI sends to change a pool; an absent key is left unchanged. */
 export const updatePoolRequestSchema = z.object({
   /** An empty string clears it. */
   displayName: z.string().optional(),
@@ -225,7 +227,7 @@ export const updatePoolRequestSchema = z.object({
   /** Full replacement of the targets when provided. */
   targets: z.array(poolTargetSchema).optional(),
 });
-/** Body of the update-pool request. */
+/** What the UI sends to change a pool. */
 export type UpdatePoolRequest = z.infer<typeof updatePoolRequestSchema>;
 
 /** One target of a pool, as it stands right now. */
@@ -238,65 +240,30 @@ export const targetLoadSchema = poolTargetSchema.extend({
 /** One target of a pool, as it stands right now. */
 export type TargetLoad = z.infer<typeof targetLoadSchema>;
 
-/** What `GET /api/pools/:name/load` answers: each target in the pool's order. */
+/** A pool's live load: each target in the pool's order. */
 export const poolLoadSchema = z.object({
   targets: z.array(targetLoadSchema),
 });
-/** What `GET /api/pools/:name/load` answers. */
+/** A pool's live load. */
 export type PoolLoad = z.infer<typeof poolLoadSchema>;
 
-/** What `GET /healthz` answers. No auth, so it says nothing but that the process is serving. */
-export interface Health {
-  ok: boolean;
-  /** The released version. */
-  version: string;
-}
-
-/** The router's own status: version, uptime, counts and whether auth is on. */
+/** The router's own status: version, uptime and counts. */
 export const routerStatusSchema = z.object({
   version: z.string(),
   uptimeSeconds: z.number(),
   providerCount: z.number(),
   workspaceCount: z.number(),
-  /** Whether a bearer token is required right now, the environment's override included. */
-  authEnabled: z.boolean(),
 });
 /** The router's own status. */
 export type RouterStatus = z.infer<typeof routerStatusSchema>;
 
-/** The subset of settings.json editable from the UI. */
-export const editableSettingsSchema = z.object({
-  /** How long a provider may take to send response headers, in ms. */
-  responseTimeoutMs: z.number().int().positive(),
-  /** The stored auth switch. `SECURE_LOCAL_NET` turns auth off whatever it says. */
-  authEnabled: z.boolean(),
-  /** Extra browser Origins allowed to reach /v1. */
-  allowedOrigins: z.array(z.string()),
-});
-/** What `GET` and `PATCH /api/settings` answer. */
-export type EditableSettings = z.infer<typeof editableSettingsSchema>;
-
-/** Body of `PATCH /api/settings`; an absent key is left unchanged. */
-export const updateSettingsRequestSchema = editableSettingsSchema.partial();
-/** Body of `PATCH /api/settings`. */
-export type UpdateSettingsRequest = z.infer<typeof updateSettingsRequestSchema>;
-
-/** What `POST /api/reload` answers. */
-export const reloadResponseSchema = z.object({
-  reloaded: z.boolean(),
-  providerCount: z.number(),
-  workspaceCount: z.number(),
-});
-/** What `POST /api/reload` answers. */
-export type ReloadResponse = z.infer<typeof reloadResponseSchema>;
-
-/** Standard error envelope for non-2xx /api responses. */
+/** The error envelope of a refusal outside /v1, such as /graphql's door refusing a missing token. */
 export const apiErrorSchema = z.object({
   error: z.string(),
   code: z.enum(ErrorCode),
   detail: z.string().optional(),
 });
-/** The error envelope of a non-2xx /api response. */
+/** The error envelope of a refusal outside /v1. */
 export type ApiError = z.infer<typeof apiErrorSchema>;
 
 /** The error envelope of a non-2xx /v1 response, in OpenAI's shape so its SDKs report it. */

@@ -1,17 +1,17 @@
-import type { PoolConfig, ProviderConfig, WorkspaceConfig } from '@llm-router/shared';
-import type { ConfigStore } from '../config/store.ts';
+import type { DB } from '../db/client.ts';
+import type { PoolRow, PoolTargetRow, ProviderRow } from '../db/schema.ts';
 import type { PoolCandidate } from './balancer.ts';
 
 /** One provider an endpoint routes to. */
 export interface ScopeMember {
-  provider: ProviderConfig;
+  provider: ProviderRow;
   /** The provider's own model ids the endpoint exposes; undefined exposes all of them. */
   allowedModels?: readonly string[];
 }
 
 /** One pool an endpoint serves, with the targets a request can go to now. */
 export interface ScopePool {
-  pool: PoolConfig;
+  pool: PoolRow;
   /** The pool's targets whose provider is enabled, in the pool's order. */
   candidates: PoolCandidate[];
 }
@@ -20,73 +20,79 @@ export interface ScopePool {
 export interface EndpointScope {
   /** Names the endpoint in logs. */
   label: string;
-  /** The workspace's slug; left out for the global endpoint. */
-  workspace?: string;
+  /** The workspace's id; left out for the global endpoint. */
+  workspaceId?: string;
   members: ScopeMember[];
   pools: ScopePool[];
 }
 
+/** A pool as read with its targets, each with its provider. */
+type PoolWithTargets = PoolRow & { targets: (PoolTargetRow & { provider: ProviderRow })[] };
+
+/** The joins that read a pool's targets in order, each with its provider. */
+const WITH_TARGETS = { targets: { orderBy: { position: 'asc', id: 'asc' }, with: { provider: true } } } as const;
+
 /**
  * Finds the targets of a pool a request can go to.
  *
- * @param pool - The pool.
- * @param store - Read for the targets' providers.
- * @returns The targets whose provider exists and is enabled, in the pool's order.
+ * @param poolWithTargets - The pool as read.
+ * @returns The pool, and its targets whose provider is enabled, in the pool's order.
  */
-export function poolCandidates(pool: PoolConfig, store: ConfigStore): PoolCandidate[] {
-  return pool.targets.flatMap((target) => {
-    const provider = store.getProvider(target.provider);
-    return provider?.enabled ? [{ provider, model: target.model }] : [];
-  });
+function toScopePool({ targets, ...pool }: PoolWithTargets): ScopePool {
+  const candidates = targets
+    .filter((target) => target.provider.enabled)
+    .map(({ provider, model }) => ({ provider, model }));
+  return { pool, candidates };
 }
 
 /**
- * Resolves the pools an endpoint serves.
+ * Reads the scope of the global /v1 endpoint.
  *
- * @param pools - The pools, enabled or not.
- * @param store - Read for their targets' providers.
- * @returns The enabled pools, each with its candidates.
- */
-function scopePools(pools: readonly PoolConfig[], store: ConfigStore): ScopePool[] {
-  return pools.filter((pool) => pool.enabled).map((pool) => ({ pool, candidates: poolCandidates(pool, store) }));
-}
-
-/**
- * Builds the scope of the global /v1 endpoint.
- *
- * @param store - Read for the providers.
+ * @param db - Read for the providers and pools.
  * @returns Every enabled provider, with no model filter, and every enabled pool.
  */
-export function globalScope(store: ConfigStore): EndpointScope {
-  const members = store
-    .getProviders()
-    .filter((provider) => provider.enabled)
-    .map((provider) => ({ provider }));
-  return { label: 'the global endpoint', members, pools: scopePools(store.getPools(), store) };
+export async function globalScope(db: DB): Promise<EndpointScope> {
+  const [providers, pools] = await Promise.all([
+    db.query.providers.findMany({ where: { enabled: true }, orderBy: { name: 'asc' } }),
+    db.query.pools.findMany({ where: { enabled: true }, orderBy: { name: 'asc' }, with: WITH_TARGETS }),
+  ]);
+  return {
+    label: 'the global endpoint',
+    members: providers.map((provider) => ({ provider })),
+    pools: pools.map(toScopePool),
+  };
 }
 
 /**
- * Builds the scope of a workspace's /w/<slug>/v1 endpoint.
+ * Reads the scope of a workspace's /w/<slug>/v1 endpoint.
  *
- * @param workspace - The workspace.
- * @param store - Read for the providers its members name and the pools it lists.
- * @returns The members that are enabled and name an enabled provider, each with its model allowlist, and the enabled
- * pools it lists.
+ * @param db - Read for the workspace.
+ * @param wanted - The workspace's slug, and `enabled: true` to leave out one that is disabled.
+ * @returns The members that are enabled and whose provider is, each with its model allowlist, and the enabled pools it
+ * lists, each in name order. Undefined when there is no such workspace.
  */
-export function workspaceScope(workspace: WorkspaceConfig, store: ConfigStore): EndpointScope {
-  const members: ScopeMember[] = [];
-  for (const [name, member] of Object.entries(workspace.members)) {
-    const provider = store.getProvider(name);
-    if (provider?.enabled && member.enabled) {
-      members.push({ provider, allowedModels: member.models });
-    }
+export async function workspaceScope(
+  db: DB,
+  wanted: { slug: string; enabled?: boolean },
+): Promise<EndpointScope | undefined> {
+  const workspace = await db.query.workspaces.findFirst({
+    where: wanted,
+    with: {
+      members: { where: { enabled: true, provider: { enabled: true } }, with: { provider: true } },
+      pools: { where: { enabled: true }, orderBy: { name: 'asc' }, with: WITH_TARGETS },
+    },
+  });
+  if (workspace === undefined) {
+    return undefined;
   }
-  const pools = workspace.pools.flatMap((name) => store.getPool(name) ?? []);
+  const members = workspace.members
+    .map(({ provider, models }) => ({ provider, ...(models === null ? {} : { allowedModels: models }) }))
+    .sort((left, right) => left.provider.name.localeCompare(right.provider.name));
   return {
     label: `workspace "${workspace.slug}"`,
-    workspace: workspace.slug,
+    workspaceId: workspace.id,
     members,
-    pools: scopePools(pools, store),
+    pools: workspace.pools.map(toScopePool),
   };
 }
 

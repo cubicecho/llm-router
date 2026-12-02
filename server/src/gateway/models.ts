@@ -1,7 +1,8 @@
-import { MS_PER_SECOND, type ProviderConfig, type RoutedModel, type SkippedProvider } from '@llm-router/shared';
+import { MS_PER_SECOND, type RoutedModel, type SkippedProvider } from '@llm-router/shared';
 import { z } from 'zod';
 import { GATEWAY_DEFAULTS, type GatewaySettings } from '../core/defaults.ts';
 import { errorMessage, HttpError, upstreamFailed } from '../core/errors.ts';
+import type { ProviderRow } from '../db/schema.ts';
 import { type EndpointScope, exposesModel, type ScopeMember } from './endpoint-scope.ts';
 import { namespaceModel } from './naming.ts';
 import { providerHeaders } from './provider-headers.ts';
@@ -32,8 +33,8 @@ export interface ScopeModels {
 
 /** A listing held for reuse. */
 interface CachedListing {
-  /** The config the listing was fetched with. A saved or reloaded provider is a new object, so it misses. */
-  provider: ProviderConfig;
+  /** When the provider it was fetched with last changed, in ms since the epoch. A saved one misses. */
+  providerChangedAt: number;
   /** When the listing stops being reused, in ms since the epoch. */
   expiresAt: number;
   models: Promise<UpstreamModel[]>;
@@ -72,18 +73,18 @@ export class ModelCatalog {
    * @returns The models as the provider lists them.
    * @throws A 502 or 504 HttpError when the provider cannot be listed. A failure is not cached.
    */
-  list(provider: ProviderConfig): Promise<UpstreamModel[]> {
-    const cached = this.listings.get(provider.name);
-    const isFresh = cached?.provider === provider && cached.expiresAt > Date.now();
+  list(provider: ProviderRow): Promise<UpstreamModel[]> {
+    const cached = this.listings.get(provider.id);
+    const isFresh = cached?.providerChangedAt === provider.updatedAt.getTime() && cached.expiresAt > Date.now();
     if (isFresh) {
       return cached.models;
     }
     const models = this.fetchModels(provider);
     const expiresAt = Date.now() + this.settings.modelListCacheSeconds * MS_PER_SECOND;
-    this.listings.set(provider.name, { provider, expiresAt, models });
+    this.listings.set(provider.id, { providerChangedAt: provider.updatedAt.getTime(), expiresAt, models });
     models.catch(() => {
-      if (this.listings.get(provider.name)?.models === models) {
-        this.listings.delete(provider.name);
+      if (this.listings.get(provider.id)?.models === models) {
+        this.listings.delete(provider.id);
       }
     });
     return models;
@@ -92,10 +93,10 @@ export class ModelCatalog {
   /**
    * Drops a provider's cached listing, so the next one is fetched.
    *
-   * @param providerName - The provider's name; an unknown one is not an error.
+   * @param providerId - The provider's id; an unknown one is not an error.
    */
-  forget(providerName: string): void {
-    this.listings.delete(providerName);
+  forget(providerId: string): void {
+    this.listings.delete(providerId);
   }
 
   /**
@@ -107,7 +108,7 @@ export class ModelCatalog {
    * @returns The answer's status and body, whatever the status.
    * @throws A 502 HttpError when the provider cannot be reached or its answer breaks off; a 504 for a timeout.
    */
-  private async readListing(provider: ProviderConfig, url: string, failed: string): Promise<ListingAnswer> {
+  private async readListing(provider: ProviderRow, url: string, failed: string): Promise<ListingAnswer> {
     try {
       const answer = await fetchWithin(this.fetch, url, {
         method: 'GET',
@@ -130,7 +131,7 @@ export class ModelCatalog {
    * @returns The models it lists, a llama.cpp provider's with the window each is served in as `context_length`.
    * @throws A 502 HttpError for an unreachable provider, a non-2xx answer or an unexpected body; a 504 for a timeout.
    */
-  private async fetchModels(provider: ProviderConfig): Promise<UpstreamModel[]> {
+  private async fetchModels(provider: ProviderRow): Promise<UpstreamModel[]> {
     const url = upstreamUrl(provider.baseUrl, 'models');
     const failed = `Could not list the models of provider "${provider.name}"`;
     const { ok, status, text } = await this.readListing(provider, url, failed);
@@ -171,6 +172,17 @@ async function listMemberModels(member: ScopeMember, catalog: ModelCatalog): Pro
 }
 
 /**
+ * Says why a provider could not be listed.
+ *
+ * @param provider - The provider's name.
+ * @param error - What its listing threw.
+ * @returns The provider, and the detail of an upstream failure or the error's message.
+ */
+export function skippedListing(provider: string, error: unknown): SkippedProvider {
+  return { provider, error: error instanceof HttpError && error.detail ? error.detail : errorMessage(error) };
+}
+
+/**
  * Merges the model listings of every member of a scope.
  *
  * @param scope - The endpoint's members.
@@ -187,9 +199,9 @@ export async function listScopeModels(scope: EndpointScope, catalog: ModelCatalo
       try {
         return await listMemberModels(member, catalog);
       } catch (error) {
-        const detail = error instanceof HttpError && error.detail ? error.detail : errorMessage(error);
-        console.warn(`[gateway] skipping provider "${member.provider.name}" in ${scope.label}: ${detail}`);
-        skipped.push({ provider: member.provider.name, error: detail });
+        const skip = skippedListing(member.provider.name, error);
+        console.warn(`[gateway] skipping provider "${skip.provider}" in ${scope.label}: ${skip.error}`);
+        skipped.push(skip);
         return [];
       }
     }),

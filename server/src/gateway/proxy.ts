@@ -1,12 +1,14 @@
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { PoolAffinity, type ProviderConfig } from '@llm-router/shared';
+import { PoolAffinity } from '@llm-router/shared';
 import type { Request, Response } from 'express';
+import { Headers as FetchHeaders, Response as FetchResponse } from 'undici';
 import { USAGE_DEFAULTS } from '../core/defaults.ts';
 import { badInput, errorMessage, HttpError, unavailable, upstreamFailed } from '../core/errors.ts';
 import { isRecord } from '../core/is-record.ts';
+import type { ProviderRow } from '../db/schema.ts';
+import type { ServedBy, UsageLog } from '../usage/log.ts';
 import { UsageReader } from '../usage/reader.ts';
-import type { ServedBy, UsageStore } from '../usage/store.ts';
 import { affinityKey, SESSION_HEADER } from './affinity.ts';
 import type { PoolBalancer } from './balancer.ts';
 import { type EndpointScope, exposesModel, type ScopePool } from './endpoint-scope.ts';
@@ -49,11 +51,11 @@ const CLIENT_ERROR_STATUSES = { lowest: 400, highest: 499 } as const;
  * The providers that refused `stream_options.include_usage`, so the router stops adding it for them.
  *
  * @remarks
- * Kept in memory, per provider name and base URL: a provider moved to another URL may be another server, and is asked
+ * Kept in memory, per provider and base URL: one moved to another URL may be another server, and is asked
  * again. A restart forgets them, and each costs one refused request to learn again.
  */
 export class StreamUsageRefusals {
-  /** Provider name → the base URL it refused at. */
+  /** Provider id → the base URL it refused at. */
   private readonly refusedAt = new Map<string, string>();
 
   /**
@@ -62,8 +64,8 @@ export class StreamUsageRefusals {
    * @param provider - The provider.
    * @returns True when it refused at the base URL it has now.
    */
-  has(provider: ProviderConfig): boolean {
-    return this.refusedAt.get(provider.name) === provider.baseUrl;
+  has(provider: ProviderRow): boolean {
+    return this.refusedAt.get(provider.id) === provider.baseUrl;
   }
 
   /**
@@ -71,8 +73,8 @@ export class StreamUsageRefusals {
    *
    * @param provider - The provider.
    */
-  add(provider: ProviderConfig): void {
-    this.refusedAt.set(provider.name, provider.baseUrl);
+  add(provider: ProviderRow): void {
+    this.refusedAt.set(provider.id, provider.baseUrl);
   }
 }
 
@@ -87,7 +89,7 @@ export interface ProxyCall {
   /** How long the provider may take to send response headers, in ms. */
   responseTimeoutMs: number;
   /** Counts the request and the tokens the provider reports for it. */
-  usage: UsageStore;
+  usage: Pick<UsageLog, 'record'>;
   /** Picks the target of a request that names a pool. */
   balancer: PoolBalancer;
   /** The providers `stream_options.include_usage` is no longer added for. */
@@ -103,7 +105,7 @@ export interface PoolRouting {
 
 /** A request body matched to the provider that serves its model. */
 export interface RoutedBody {
-  provider: ProviderConfig;
+  provider: ProviderRow;
   /** The body to send on, its `model` set to the provider's own id. */
   body: Record<string, unknown>;
   /** Frees the pool target's in-flight slot once the answer ends; does nothing for a provider's model id. */
@@ -171,7 +173,7 @@ export function routeBody(scope: EndpointScope, body: unknown, routing: PoolRout
 
 /** A `<provider>/<model>` id matched to the member that serves it. */
 export interface ServedModel {
-  provider: ProviderConfig;
+  provider: ProviderRow;
   /** The model's id at the provider. */
   upstreamId: string;
 }
@@ -251,7 +253,7 @@ function forwardHead(upstream: UpstreamResponse, res: Response): void {
 /** Where one request goes, and what it is counted under. */
 interface UpstreamTarget {
   /** The provider that serves the request's model. */
-  provider: ProviderConfig;
+  provider: ProviderRow;
   /** The provider's URL for the request, query string included. */
   url: string;
   /** The body to send, its `model` the provider's own id. */
@@ -288,7 +290,7 @@ function upstreamTarget(call: ProxyCall, req: Request): UpstreamTarget {
     url: `${upstreamUrl(provider.baseUrl, path)}${search}`,
     body: hasRefusedUsage ? routed.body : withStreamUsage(pathSegments.join('/'), routed.body),
     bareBody: routed.body,
-    served: { workspace: scope.workspace, provider: provider.name, upstreamId: String(routed.body.model) },
+    served: { workspaceId: scope.workspaceId, providerId: provider.id, upstreamId: String(routed.body.model) },
     release: routed.release,
   };
 }
@@ -337,11 +339,11 @@ async function askProvider(
  * @returns A response with the same status, headers and body.
  */
 function readResponse(upstream: UpstreamResponse, text: string): UpstreamResponse {
-  const headers = new Headers();
+  const headers = new FetchHeaders();
   upstream.headers.forEach((value, name) => {
     headers.append(name, value);
   });
-  return new Response(text, { status: upstream.status, headers });
+  return new FetchResponse(text, { status: upstream.status, headers });
 }
 
 /**
@@ -421,6 +423,11 @@ async function forwardToTarget(call: ProxyCall, target: UpstreamTarget, req: Req
       clientGone.abort();
     }
   });
+
+  // The client may have left while the scope was read, before there was anything to listen with.
+  if (res.destroyed) {
+    clientGone.abort();
+  }
 
   const upstream = await askWithStreamUsage(call, target, req, clientGone.signal);
 
