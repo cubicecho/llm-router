@@ -1,6 +1,4 @@
 import {
-  type EditableSettings,
-  editableSettingsSchema,
   type ModelsResponse,
   modelsResponseSchema,
   type PoolLoad,
@@ -10,9 +8,7 @@ import {
   poolLoadSchema,
   poolStatusSchema,
   providerStatusSchema,
-  type ReloadResponse,
   type RouterStatus,
-  reloadResponseSchema,
   routerStatusSchema,
   type UsageResponse,
   usageResponseSchema,
@@ -160,21 +156,6 @@ export function routerStatus(overrides: Partial<RouterStatus> = {}): RouterStatu
   });
 }
 
-/**
- * Builds the editable settings.
- *
- * @param [overrides] - Any setting to replace.
- * @returns The settings, parsed through the shared schema.
- */
-export function settings(overrides: Partial<EditableSettings> = {}): EditableSettings {
-  return editableSettingsSchema.parse({
-    responseTimeoutMs: 600_000,
-    authEnabled: true,
-    allowedOrigins: [],
-    ...overrides,
-  });
-}
-
 /** What the local provider has been asked for: one busy chat model and one embedding model, over two days. */
 export const LOCAL_USAGE: ProviderUsage = {
   provider: 'ollama',
@@ -212,13 +193,6 @@ export function usage(overrides: Partial<UsageResponse> = {}): UsageResponse {
   return usageResponseSchema.parse({ providers: [LOCAL_USAGE], workspaces: [RESEARCH_USAGE], ...overrides });
 }
 
-/** What a reload answers. */
-export const RELOADED: ReloadResponse = reloadResponseSchema.parse({
-  reloaded: true,
-  providerCount: 2,
-  workspaceCount: 1,
-});
-
 /**
  * Builds the answers of a server with two providers, one workspace and one pool, for a story about a page.
  *
@@ -227,7 +201,6 @@ export const RELOADED: ReloadResponse = reloadResponseSchema.parse({
 export function appRoutes(): ApiRoutes {
   return {
     'GET /api/status': routerStatus(),
-    'GET /api/settings': settings(),
     'GET /api/providers': [localProvider(), hostedProvider()],
     'GET /api/providers/ollama': localProvider(),
     'GET /api/providers/openrouter': hostedProvider(),

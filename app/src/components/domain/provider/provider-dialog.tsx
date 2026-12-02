@@ -142,7 +142,7 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
             }
             showLabel="Show API key"
             hideLabel="Hide API key"
-            description="Sent to the provider as a bearer token. Stored in the provider's config file and never shown again."
+            description="Sent to the provider as a bearer token. Stored by the router and never shown again."
           />
 
           {provider?.apiKeySet === true && (

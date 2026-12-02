@@ -39,10 +39,11 @@ RUN npm ci --omit=dev && npm cache clean --force
 # Nothing is compiled: Node strips the types, and the sources are the build output.
 COPY shared ./shared
 COPY server/src ./server/src
+COPY server/drizzle ./server/drizzle
 COPY --from=builder /app/app/dist ./app/dist
 
 ENV NODE_ENV=production
-# The config files live under /data — mount a volume here to persist them.
+# Where a 1.x router kept its files, which the first start imports.
 ENV DATA_DIR=/data
 
 RUN mkdir -p /data

@@ -264,32 +264,6 @@ export const routerStatusSchema = z.object({
 /** The router's own status. */
 export type RouterStatus = z.infer<typeof routerStatusSchema>;
 
-/** The subset of settings.json editable from the UI. */
-export const editableSettingsSchema = z.object({
-  /** How long a provider may take to send response headers, in ms. */
-  responseTimeoutMs: z.number().int().positive(),
-  /** The stored auth switch. `SECURE_LOCAL_NET` turns auth off whatever it says. */
-  authEnabled: z.boolean(),
-  /** Extra browser Origins allowed to reach /v1. */
-  allowedOrigins: z.array(z.string()),
-});
-/** What `GET` and `PATCH /api/settings` answer. */
-export type EditableSettings = z.infer<typeof editableSettingsSchema>;
-
-/** Body of `PATCH /api/settings`; an absent key is left unchanged. */
-export const updateSettingsRequestSchema = editableSettingsSchema.partial();
-/** Body of `PATCH /api/settings`. */
-export type UpdateSettingsRequest = z.infer<typeof updateSettingsRequestSchema>;
-
-/** What `POST /api/reload` answers. */
-export const reloadResponseSchema = z.object({
-  reloaded: z.boolean(),
-  providerCount: z.number(),
-  workspaceCount: z.number(),
-});
-/** What `POST /api/reload` answers. */
-export type ReloadResponse = z.infer<typeof reloadResponseSchema>;
-
 /** Standard error envelope for non-2xx /api responses. */
 export const apiErrorSchema = z.object({
   error: z.string(),

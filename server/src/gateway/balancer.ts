@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { PoolAffinity, type PoolConfig, PoolStrategy, type ProviderConfig } from '@llm-router/shared';
+import { PoolAffinity, PoolStrategy } from '@llm-router/shared';
+import type { PoolRow, ProviderRow } from '../db/schema.ts';
 import { namespaceModel } from './naming.ts';
 
 /** Bytes of a hash read as a target's score: six fit a safe integer. */
@@ -7,7 +8,7 @@ const SCORE_BYTES = 6;
 
 /** A pool target whose provider is enabled, so a request can go to it. */
 export interface PoolCandidate {
-  provider: ProviderConfig;
+  provider: ProviderRow;
   /** The model's id at the provider. */
   model: string;
 }
@@ -90,8 +91,8 @@ export class PoolBalancer {
    * @returns The target, with `release` to call when the answer ends.
    * @throws When there is no candidate: the caller answers that case itself.
    */
-  acquire(pool: PoolConfig, candidates: readonly PoolCandidate[], key: string | undefined): PoolLease {
-    const loads = candidates.map((candidate) => this.inFlightTo(candidate.provider.name, candidate.model));
+  acquire(pool: PoolRow, candidates: readonly PoolCandidate[], key: string | undefined): PoolLease {
+    const loads = candidates.map((candidate) => this.inFlightTo(candidate.provider.id, candidate.model));
     const isSticky = pool.affinity === PoolAffinity.Sticky && key !== undefined;
     const index = isSticky ? this.pickSticky(pool, candidates, loads, key) : this.pickByStrategy(pool, loads);
     const chosen = candidates[index];
@@ -104,12 +105,12 @@ export class PoolBalancer {
   /**
    * Counts the requests in flight to one target.
    *
-   * @param providerName - The target's provider.
+   * @param providerId - The target's provider.
    * @param model - The model's id at the provider.
    * @returns The requests sent to it that have not finished.
    */
-  inFlightTo(providerName: string, model: string): number {
-    return this.inFlight.get(namespaceModel(providerName, model)) ?? 0;
+  inFlightTo(providerId: string, model: string): number {
+    return this.inFlight.get(namespaceModel(providerId, model)) ?? 0;
   }
 
   /**
@@ -119,11 +120,11 @@ export class PoolBalancer {
    * @param loads - The requests in flight to each candidate.
    * @returns The candidate's index.
    */
-  private pickByStrategy(pool: PoolConfig, loads: readonly number[]): number {
-    const turn = this.turns.get(pool.name) ?? 0;
+  private pickByStrategy(pool: PoolRow, loads: readonly number[]): number {
+    const turn = this.turns.get(pool.id) ?? 0;
     const isRoundRobin = pool.strategy === PoolStrategy.RoundRobin;
     if (isRoundRobin) {
-      this.turns.set(pool.name, turn + 1);
+      this.turns.set(pool.id, turn + 1);
     }
     return PICK_BY_STRATEGY[pool.strategy]({ loads, turn, random: this.random });
   }
@@ -138,7 +139,7 @@ export class PoolBalancer {
    * @returns The candidate's index.
    */
   private pickSticky(
-    pool: PoolConfig,
+    pool: PoolRow,
     candidates: readonly PoolCandidate[],
     loads: readonly number[],
     key: string,
@@ -147,7 +148,7 @@ export class PoolBalancer {
       .map((candidate, index) => ({ index, score: rendezvousScore(key, targetId(candidate)) }))
       .sort((a, b) => b.score - a.score);
     const factor = pool.maxLoadFactor;
-    if (factor === undefined) {
+    if (factor === null) {
       return ranked[0]?.index ?? 0;
     }
     // Counting this request, no target may hold more than `factor` times the average. One always has room.
@@ -164,7 +165,7 @@ export class PoolBalancer {
    * @returns The lease on it.
    */
   private hold(target: PoolCandidate): PoolLease {
-    const id = targetId(target);
+    const id = namespaceModel(target.provider.id, target.model);
     this.inFlight.set(id, (this.inFlight.get(id) ?? 0) + 1);
     let isHeld = true;
     const release = (): void => {

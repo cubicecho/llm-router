@@ -1,87 +1,79 @@
-import { type PoolConfig, type ProviderConfig, poolConfigSchema, type WorkspaceConfig } from '@llm-router/shared';
-import { describe, expect, it } from 'vitest';
-import type { ConfigStore } from '../../config/store.ts';
-import { exposesModel, globalScope, workspaceScope } from '../endpoint-scope.ts';
+import { poolConfigSchema, providerConfigSchema, workspaceConfigSchema } from '@llm-router/shared';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { savePool, saveProvider, saveWorkspace } from '../../config/writes.ts';
+import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
+import { exposesModel, globalScope, type ScopePool, workspaceScope } from '../endpoint-scope.ts';
+import { providerRow } from './rows.ts';
 
-const ALPHA: ProviderConfig = { name: 'alpha', enabled: true, baseUrl: 'http://alpha.test/v1', headers: {} };
-const BETA: ProviderConfig = { name: 'beta', enabled: true, baseUrl: 'http://beta.test/v1', headers: {} };
-const OFF: ProviderConfig = { name: 'off', enabled: false, baseUrl: 'http://off.test/v1', headers: {} };
+/** What a test compares of a pool: its name, and each target a request can go to. */
+const targetsOf = ({ pool, candidates }: ScopePool) => [
+  pool.name,
+  candidates.map(({ provider, model }) => `${provider.name}/${model}`),
+];
 
-/** A pool over ALPHA, the disabled provider and one that does not exist. */
-const MIXED: PoolConfig = poolConfigSchema.parse({
-  name: 'mixed',
-  targets: [
-    { provider: 'alpha', model: 'small' },
-    { provider: 'off', model: 'small' },
-    { provider: 'gone', model: 'small' },
-  ],
-});
-const RESTING: PoolConfig = poolConfigSchema.parse({ name: 'resting', enabled: false });
+describe('endpoint scopes', () => {
+  let db: TestDb;
 
-/** The store reads a scope is built from, over fixed lists of providers and pools. */
-function storeOf(
-  providers: ProviderConfig[],
-  pools: PoolConfig[],
-): Pick<ConfigStore, 'getProviders' | 'getProvider' | 'getPools' | 'getPool'> {
-  return {
-    getProviders: () => providers,
-    getProvider: (name) => providers.find((provider) => provider.name === name),
-    getPools: () => pools,
-    getPool: (name) => pools.find((pool) => pool.name === name),
-  };
-}
+  beforeAll(async () => {
+    db = await createTestDb();
+  });
+  afterAll(() => closeTestDb(db));
 
-const STORE = storeOf([ALPHA, BETA, OFF], [MIXED, RESTING]) as ConfigStore;
-
-describe('globalScope', () => {
-  it('holds every enabled provider, with no model filter', () => {
-    const scope = globalScope(STORE);
-    expect(scope.members).toEqual([{ provider: ALPHA }, { provider: BETA }]);
-    expect(scope.workspace).toBeUndefined();
+  beforeEach(async () => {
+    await resetTestDb(db);
+    for (const name of ['beta', 'alpha', 'off']) {
+      const provider = { name, baseUrl: `http://${name}.test/v1`, enabled: name !== 'off' };
+      await saveProvider(db, providerConfigSchema.parse(provider));
+    }
+    const targets = ['beta', 'off', 'alpha'].map((provider) => ({ provider, model: 'small' }));
+    await savePool(db, poolConfigSchema.parse({ name: 'mixed', targets }));
+    await savePool(db, poolConfigSchema.parse({ name: 'resting', enabled: false, targets }));
+    const members = { alpha: { models: ['small'] }, beta: { enabled: false }, off: {} };
+    const pools = ['mixed', 'resting'];
+    await saveWorkspace(db, workspaceConfigSchema.parse({ name: 'Team', slug: 'team', members, pools }));
   });
 
-  it('holds every enabled pool, with the targets whose provider is enabled', () => {
-    expect(globalScope(STORE).pools).toEqual([{ pool: MIXED, candidates: [{ provider: ALPHA, model: 'small' }] }]);
-  });
-});
-
-describe('workspaceScope', () => {
-  const workspace: WorkspaceConfig = {
-    name: 'Team',
-    slug: 'team',
-    enabled: true,
-    members: {
-      alpha: { enabled: true, models: ['small'] },
-      beta: { enabled: false },
-      off: { enabled: true },
-      gone: { enabled: true },
-    },
-    pools: ['mixed', 'resting', 'unknown'],
-  };
-
-  it('holds the enabled members that name an enabled provider, each with its allowlist', () => {
-    const scope = workspaceScope(workspace, STORE);
-    expect(scope.members).toEqual([{ provider: ALPHA, allowedModels: ['small'] }]);
-  });
-
-  it('holds the pools it lists that exist and are enabled, whether or not their providers are members', () => {
-    expect(workspaceScope({ ...workspace, members: {} }, STORE).pools.map((scopePool) => scopePool.pool)).toEqual([
-      MIXED,
+  it('gives the global endpoint every enabled provider, with no model filter', async () => {
+    const scope = await globalScope(db);
+    expect(scope.members.map(({ provider, allowedModels }) => [provider.name, allowedModels])).toEqual([
+      ['alpha', undefined],
+      ['beta', undefined],
     ]);
+    expect(scope.workspaceId).toBeUndefined();
   });
 
-  it('carries the workspace slug', () => {
-    expect(workspaceScope(workspace, STORE).workspace).toBe('team');
+  it('gives the global endpoint every enabled pool, its targets in order without a disabled provider’s', async () => {
+    const { pools } = await globalScope(db);
+    expect(pools.map(targetsOf)).toEqual([['mixed', ['beta/small', 'alpha/small']]]);
+  });
+
+  it('gives a workspace its enabled members that are an enabled provider, each with its allowlist', async () => {
+    const scope = await workspaceScope(db, { slug: 'team', enabled: true });
+    const members = scope?.members.map(({ provider, allowedModels }) => [provider.name, allowedModels]);
+    expect(members).toEqual([['alpha', ['small']]]);
+    expect(scope?.workspaceId).toEqual(expect.any(String));
+  });
+
+  it('gives a workspace the enabled pools it lists, whether or not their providers are members', async () => {
+    const scope = await workspaceScope(db, { slug: 'team' });
+    expect(scope?.pools.map(targetsOf)).toEqual([['mixed', ['beta/small', 'alpha/small']]]);
+  });
+
+  it('finds no workspace by an unknown slug, or a disabled one when asked for an enabled one', async () => {
+    await saveWorkspace(db, workspaceConfigSchema.parse({ name: 'Off', slug: 'resting', enabled: false }));
+    expect(await workspaceScope(db, { slug: 'nope' })).toBeUndefined();
+    expect(await workspaceScope(db, { slug: 'resting', enabled: true })).toBeUndefined();
+    expect(await workspaceScope(db, { slug: 'resting' })).toBeDefined();
   });
 });
 
 describe('exposesModel', () => {
   it('exposes every model when the member has no allowlist', () => {
-    expect(exposesModel({ provider: ALPHA }, 'anything')).toBe(true);
+    expect(exposesModel({ provider: providerRow('alpha') }, 'anything')).toBe(true);
   });
 
   it('exposes only the models on the allowlist', () => {
-    const member = { provider: ALPHA, allowedModels: ['small'] };
+    const member = { provider: providerRow('alpha'), allowedModels: ['small'] };
     expect(exposesModel(member, 'small')).toBe(true);
     expect(exposesModel(member, 'large')).toBe(false);
   });

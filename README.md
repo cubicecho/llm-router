@@ -15,20 +15,23 @@ It is the model-server counterpart of
 
 ## Quick start
 
+The router keeps everything in Postgres 18 or later. From source, with Node 26:
+
 ```bash
 npm install
+cp .env.example .env # then change LLM_ROUTER_TOKEN, or remove it
+npm run db:up        # a local Postgres, in Docker
 npm run dev          # UI on http://localhost:3000
 ```
 
-On first run the server generates a bearer token, writes it to
-`data/config/settings.json` and prints it once. Paste it into the UI when asked.
-Set `LLM_ROUTER_TOKEN` to choose the token yourself, or `SECURE_LOCAL_NET=true`
-to run without one on a network you trust.
+Set `LLM_ROUTER_TOKEN` to require a bearer token. **Without one the router is
+open**: anyone who can reach its port can use your providers and change them, so
+run it on a network you trust.
 
 With Docker:
 
 ```bash
-docker compose up --wait     # http://localhost:3000, config in ./data
+docker compose up --wait     # http://localhost:3000, with its own Postgres
 ```
 
 Then, in the UI:
@@ -108,16 +111,15 @@ The router counts the requests a provider answered and the tokens it reported
 for them, in and out: per provider, per model, per workspace and per day. The
 Providers and Workspaces pages show each one's totals, a provider's or a
 workspace's page breaks them down by model and by day, and `GET /api/usage`
-returns the same numbers. Counts are kept in `DATA_DIR/usage.json` and last
-across restarts.
+returns the same numbers. Each answered request is a row in
+Postgres.
 
 - **Per workspace** is what went through that workspace's endpoint
   (`/w/<slug>/v1`). A request to the plain `/v1` counts for its provider and
   for no workspace. Renaming a workspace keeps its counts; deleting it leaves
   them with the providers that answered.
-- **Per day** is the router's own calendar day, in its time zone. A day keeps
-  its own counts for 90 days and is then folded into the totals, so the totals
-  are all-time and the file stays small.
+- **Per day** is the router's own calendar day, in its time zone. The last
+  90 days are listed one by one; the totals are all-time.
 - **Settings → Reset usage** (`DELETE /api/usage`) sets every count back to
   zero. Deleting a provider drops its counts.
 
@@ -127,38 +129,34 @@ response is not counted.
 
 ## Configuration
 
-Everything is a JSON file under `DATA_DIR/config` (`./data/config` by default),
-written by the UI and safe to edit by hand. Edits are picked up as they are
-saved; **Settings → Reload config** forces it.
-
-```
-config/
-  settings.json              port, authToken, authEnabled, host, allowedOrigins, responseTimeoutMs
-  providers/<name>.json      name, baseUrl, apiKey, headers, enabled, displayName, description
-  workspaces/<slug>.json     name, slug, enabled, description, members, pools
-  pools/<name>.json          name, enabled, strategy, affinity, maxLoadFactor, targets, displayName, description
-```
-
-A workspace's `members` maps a provider name to `{ "enabled": true, "models": [...] }`.
-Leave `models` out to serve everything the provider lists. Its `pools` lists
-pool names. A pool's `targets` is a list of `{ "provider": "gpu-a", "model": "qwen3:32b" }`.
-
-`DATA_DIR/usage.json`, beside `config/`, holds the request and token counts. It
-is the router's to write, not to edit by hand: **Settings → Reset usage**
-starts the counts over.
+Providers, workspaces and pools live in Postgres and are managed from the web
+UI. Everything else is an environment variable, read at start:
 
 | Environment variable | Does |
 | --- | --- |
-| `LLM_ROUTER_TOKEN` | the bearer token; overrides the one in `settings.json` |
+| `DATABASE_URL` | where Postgres is; required |
+| `DB_CONNECT_TIMEOUT_MS` | how long the start waits for Postgres (default 60000) |
+| `LLM_ROUTER_TOKEN` | the bearer token; without one the router is open |
 | `SECURE_LOCAL_NET` | `true` disables the token entirely |
-| `DATA_DIR` | where `config/` and `usage.json` live |
-| `PORT` | the port (default 3000) |
+| `DATA_DIR` | where a 1.x router's files are, to import (default `./data`) |
+| `PORT`, `HOST` | the port (default 3000) and interface (default all) |
+| `RESPONSE_TIMEOUT_MS` | how long a provider may take to start answering (default 600000) |
+| `ALLOWED_ORIGINS` | extra browser origins allowed to call `/v1`, separated by commas |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS`, `HTTP_OUTBOUND_KEEP_ALIVE_TIMEOUT_MS` | idle-connection timeouts, see `.env.example` |
+
+### Upgrading from 1.x
+
+Start 2.x with `DATABASE_URL` set and the old `DATA_DIR` in place. With an empty
+database, it imports `config/` and `usage.json` once, and renames them
+`config.imported` and `usage.json.imported`. Those still hold your API keys in
+plaintext, so delete them once you have checked the import.
+
+Settings are not imported: the log names each variable to set. The token in
+`settings.json` is not used any more, so set `LLM_ROUTER_TOKEN` to keep one.
 
 ### Secrets
 
-Provider API keys are stored in plaintext in `providers/<name>.json`; the files
-are created with mode 0600. The admin API never returns a key, only whether one
+Provider API keys are stored in plaintext in Postgres. The admin API never returns a key, only whether one
 is set, so the UI can replace or remove a key but not show it. **Extra headers
 are not treated as secret**: they are returned by the API and shown in the UI,
 so put credentials in the API key field.
