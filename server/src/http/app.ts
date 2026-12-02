@@ -3,8 +3,6 @@ import path from 'node:path';
 import { checkHealth, createStaticHandler } from '@cubicecho/server-kit/http';
 import { GLOBAL_ENDPOINT_PATH, HttpStatus, WORKSPACE_PATH_PREFIX, workspaceEndpointPath } from '@llm-router/shared';
 import express from 'express';
-import { errorMiddleware } from '../api/error-middleware.ts';
-import { createApiRouter } from '../api/router.ts';
 import { createAuthMiddleware, createOriginMiddleware } from '../auth/middleware.ts';
 import { effectiveAuth } from '../config/effective-auth.ts';
 import { allowedOrigins, responseTimeoutMs as envResponseTimeoutMs } from '../config/env.ts';
@@ -23,6 +21,7 @@ import { PROPS_PATH } from '../gateway/served-window.ts';
 import type { UpstreamFetch } from '../gateway/upstream-fetch.ts';
 import { createGraphQLHandler } from '../graphql/handler.ts';
 import { UsageLog } from '../usage/log.ts';
+import { errorMiddleware } from './error-middleware.ts';
 import { outboundFetch } from './tuning.ts';
 
 /**
@@ -30,7 +29,6 @@ import { outboundFetch } from './tuning.ts';
  * a client probing an API path must not be handed `index.html` with a 200.
  */
 const BACKEND_PATH_PREFIXES = [
-  '/api',
   '/graphql',
   GLOBAL_ENDPOINT_PATH,
   WORKSPACE_PATH_PREFIX,
@@ -72,7 +70,7 @@ export interface AppDeps {
  * Builds the Express app (separate from listen() so tests can drive it with supertest).
  *
  * @param deps - The database, plus the test overrides.
- * @returns The app: /healthz, /api, /v1, /w/<slug>/v1, /props and /w/<slug>/props, and the built web UI when its
+ * @returns The app: /healthz, /graphql, /v1, /w/<slug>/v1, /props and /w/<slug>/props, and the built web UI when its
  * directory exists.
  */
 export function createApp(deps: AppDeps): express.Express {
@@ -100,8 +98,6 @@ export function createApp(deps: AppDeps): express.Express {
     const health = await checkHealth(db, SERVER_VERSION);
     res.status(health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable).json(health);
   });
-
-  app.use('/api', createAuthMiddleware(getAuth), createApiRouter({ db, catalog, balancer }));
 
   const graphql = createGraphQLHandler({ db, catalog, balancer, startedAt: new Date() });
   // `all`, not `use`: a mounted `use` strips the path, and Yoga matches its endpoint itself.

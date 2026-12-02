@@ -17,7 +17,7 @@ import { SERVER_VERSION } from '../core/version.ts';
 import type { Transaction } from '../db/client.ts';
 import { poolTargets, providers, usage, workspaceMembers, workspacePools, workspaces } from '../db/schema.ts';
 import { globalScope, workspaceScope } from '../gateway/endpoint-scope.ts';
-import { listScopeModels, type ScopedModel } from '../gateway/models.ts';
+import { listScopeModels, type ScopedModel, skippedListing } from '../gateway/models.ts';
 import { namespaceModel } from '../gateway/naming.ts';
 import { readUsage } from '../usage/summary.ts';
 import type { Context } from './context.ts';
@@ -115,7 +115,7 @@ const ROUTER_SDL = parse(`
   extend type Query {
     "The router's version, uptime and counts."
     routerStatus: RouterStatus!
-    "A provider's models, as it lists them now. refresh skips the short cache."
+    "A provider's models, as it lists them now, or the provider under skipped when it cannot be listed. refresh skips the short cache."
     providerModels(id: UUID!, refresh: Boolean = false): ModelListing!
     "The models a workspace serves, from its enabled members. A member that cannot be listed is skipped."
     workspaceModels(id: UUID!): ModelListing!
@@ -249,13 +249,18 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
     if (args.refresh) {
       catalog.forget(provider.id);
     }
-    const listed = await catalog.list(provider);
-    const models = listed.map((model) => ({
-      id: namespaceModel(provider.name, model.id),
-      provider: provider.name,
-      upstreamId: model.id,
-    }));
-    return { models, skipped: [] };
+    try {
+      const listed = await catalog.list(provider);
+      const models = listed.map((model) => ({
+        id: namespaceModel(provider.name, model.id),
+        provider: provider.name,
+        upstreamId: model.id,
+      }));
+      return { models, skipped: [] };
+    } catch (error) {
+      // As a workspace's listing does: the provider is named under `skipped` with why, which an error would mask.
+      return { models: [], skipped: [skippedListing(provider.name, error)] };
+    }
   };
   field(query, 'workspaceModels').resolve = async (_root, { id }: { id: string }, { db, catalog }: Context) => {
     const { slug } = found(await db.query.workspaces.findFirst({ where: { id } }), 'Workspace');

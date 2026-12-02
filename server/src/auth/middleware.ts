@@ -69,7 +69,7 @@ export function createOriginMiddleware(
 }
 
 /**
- * Builds the bearer-token middleware for /api and /v1.
+ * Builds the bearer-token middleware for /graphql and /v1.
  *
  * @param getAuth - The auth in force, read on every request.
  * @param [reject] - Writes the refusal.

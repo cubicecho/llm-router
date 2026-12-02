@@ -2,11 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ApiRequestError } from '@/lib/api';
+import { isCallerError } from '@/lib/api';
 import { QUERY_DEFAULTS } from '@/lib/defaults';
 import { routeTree } from './routeTree.gen.ts';
 import './index.css';
-import { HttpStatus } from '@llm-router/shared';
 
 /** The one query cache of the app. A request the router refused is not retried: asking again changes nothing. */
 const queryClient = new QueryClient({
@@ -14,11 +13,8 @@ const queryClient = new QueryClient({
     queries: {
       refetchOnWindowFocus: false,
       retry: (failureCount, error) => {
-        const wasRefused =
-          error instanceof ApiRequestError &&
-          error.status >= HttpStatus.BadRequest &&
-          error.status < HttpStatus.InternalServerError;
-        return wasRefused === false && failureCount < QUERY_DEFAULTS.maxRetries;
+        const mayAnswerDifferently = isCallerError(error) === false;
+        return mayAnswerDifferently && failureCount < QUERY_DEFAULTS.maxRetries;
       },
     },
   },

@@ -1,20 +1,38 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { HOSTED_MODELS, hostedProvider, LOCAL_MODELS, localProvider, models, workspace } from '@/storybook/fixtures';
+import {
+  appRoutes,
+  hostedProvider,
+  LOCAL_MODELS,
+  localProvider,
+  models,
+  providerId,
+  workspace,
+  workspaceId,
+  workspaceRow,
+} from '@/storybook/fixtures';
 import { apiError, apiRequest } from '@/storybook/mock-api';
 import { MemberModelsDialog } from './member-models-dialog.tsx';
 
-const UPDATE_ROUTE = 'PATCH /api/workspaces/research';
-const HOSTED_LISTING = 'GET /api/providers/openrouter/models';
+const SET_MEMBERS_ROUTE = 'SetWorkspaceMembers';
 const OPUS = 'anthropic/claude-opus-5-5';
 const GPT = 'openai/gpt-5';
 
 const routes = {
-  'GET /api/providers/ollama/models': LOCAL_MODELS,
-  [HOSTED_LISTING]: HOSTED_MODELS,
-  [UPDATE_ROUTE]: () => workspace(),
+  ...appRoutes(),
+  [SET_MEMBERS_ROUTE]: () => ({ setWorkspaceMembers: workspaceRow(workspace()) }),
 };
+
+/**
+ * Builds the answers of a server whose hosted provider lists something else.
+ *
+ * @param listing - What the hosted provider lists.
+ * @returns The story's answers.
+ */
+function withHostedListing(listing: ReturnType<typeof models>) {
+  return { ...routes, ...appRoutes({ providerModels: { ollama: LOCAL_MODELS, openrouter: listing } }) };
+}
 
 const meta = {
   component: MemberModelsDialog,
@@ -44,8 +62,12 @@ export const AddsAModelToTheChoice: Story = {
 
     // The whole member map is sent, so the other member is carried along unchanged.
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        members: { ollama: { enabled: true }, openrouter: { enabled: true, models: [OPUS, GPT] } },
+      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
+        workspaceId: workspaceId('research'),
+        members: [
+          { providerId: providerId('ollama'), enabled: true, models: null },
+          { providerId: providerId('openrouter'), enabled: true, models: [OPUS, GPT] },
+        ],
       }),
     );
     await waitFor(() => expect(body.getByText('Saved the models of openrouter')).toBeVisible());
@@ -63,8 +85,12 @@ export const AnEmptyChoiceServesEveryModel: Story = {
     await expect(dialog.getByRole('combobox', { name: /Models/ })).toHaveTextContent('Every model');
     await userEvent.click(dialog.getByRole('button', { name: 'Save models' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        members: { ollama: { enabled: true }, openrouter: { enabled: true } },
+      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
+        workspaceId: workspaceId('research'),
+        members: [
+          { providerId: providerId('ollama'), enabled: true, models: null },
+          { providerId: providerId('openrouter'), enabled: true, models: null },
+        ],
       }),
     );
   },
@@ -83,7 +109,7 @@ export const ForAMemberServingEveryModel: Story = {
 };
 
 export const KeepsAStoredModelTheProviderNoLongerLists: Story = {
-  parameters: { api: { ...routes, [HOSTED_LISTING]: () => models('openrouter', [GPT]) } },
+  parameters: { api: withHostedListing(models('openrouter', [GPT])) },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const dialog = within(await body.findByRole('dialog', { name: 'Models of openrouter' }));
@@ -95,10 +121,7 @@ export const KeepsAStoredModelTheProviderNoLongerLists: Story = {
 
 export const WhenTheProviderCannotBeListed: Story = {
   parameters: {
-    api: {
-      ...routes,
-      [HOSTED_LISTING]: () => models('openrouter', [], [{ provider: 'openrouter', error: 'connect ECONNREFUSED' }]),
-    },
+    api: withHostedListing(models('openrouter', [], [{ provider: 'openrouter', error: 'connect ECONNREFUSED' }])),
   },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
@@ -116,7 +139,7 @@ export const ShowsWhyTheServerRefused: Story = {
   parameters: {
     api: {
       ...routes,
-      [UPDATE_ROUTE]: apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Workspace "research" not found'),
+      [SET_MEMBERS_ROUTE]: apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Workspace "research" not found'),
     },
   },
   play: async ({ args, canvasElement }) => {

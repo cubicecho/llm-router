@@ -1,15 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { POOL_LOAD, pool } from '@/storybook/fixtures';
+import { appRoutes, POOL_LOAD, pool, poolId, poolRow, providerId } from '@/storybook/fixtures';
 import { apiRequest } from '@/storybook/mock-api';
 import { TargetsCard } from './targets-card.tsx';
 
-const LOAD_ROUTE = 'GET /api/pools/qwen3/load';
-const UPDATE_ROUTE = 'PATCH /api/pools/qwen3';
+const SET_TARGETS_ROUTE = 'SetPoolTargets';
 
 const routes = {
-  [LOAD_ROUTE]: POOL_LOAD,
-  [UPDATE_ROUTE]: () => pool(),
+  ...appRoutes(),
+  [SET_TARGETS_ROUTE]: () => ({ setPoolTargets: poolRow(pool()) }),
 };
 
 const meta = {
@@ -39,15 +38,14 @@ export const ShowsEachTargetWithItsLoad: Story = {
 
 export const MarksATargetThePoolSkips: Story = {
   parameters: {
-    api: {
-      ...routes,
-      [LOAD_ROUTE]: () => ({
+    api: appRoutes({
+      poolLoad: {
         targets: [
-          POOL_LOAD.targets[0],
+          ...POOL_LOAD.targets.slice(0, 1),
           { provider: 'openrouter', model: 'qwen/qwen3-32b', inFlight: 0, available: false },
         ],
-      }),
-    },
+      },
+    }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -66,14 +64,17 @@ export const RemovesATargetAfterAsking: Story = {
     );
     await userEvent.click(confirm.getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { targets: [{ provider: 'ollama', model: 'qwen3:32b' }] }),
+      expect(apiRequest).toHaveBeenCalledWith(SET_TARGETS_ROUTE, {
+        poolId: poolId('qwen3'),
+        targets: [{ providerId: providerId('ollama'), model: 'qwen3:32b' }],
+      }),
     );
   },
 };
 
 export const WithNoTargets: Story = {
   args: { pool: pool({ targets: [] }) },
-  parameters: { api: { ...routes, [LOAD_ROUTE]: () => ({ targets: [] }) } },
+  parameters: { api: appRoutes({ poolLoad: { targets: [] } }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('No targets yet. Requests for this pool answer 503 until it has one.')).toBeVisible();

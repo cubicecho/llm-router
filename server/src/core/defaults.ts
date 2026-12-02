@@ -14,7 +14,7 @@ export interface HttpSettings {
    * allow. `HTTP_OUTBOUND_KEEP_ALIVE_TIMEOUT_MS` overrides it.
    */
   outboundKeepAliveTimeoutMs: number;
-  /** Largest JSON body /api and /v1 accept, as `express.json` reads it. Roomy, because a chat request may carry images. */
+  /** Largest JSON body /graphql and /v1 accept, as `express.json` reads it. Roomy, because a chat request may carry images. */
   bodyLimit: string;
 }
 

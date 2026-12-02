@@ -172,6 +172,17 @@ async function listMemberModels(member: ScopeMember, catalog: ModelCatalog): Pro
 }
 
 /**
+ * Says why a provider could not be listed.
+ *
+ * @param provider - The provider's name.
+ * @param error - What its listing threw.
+ * @returns The provider, and the detail of an upstream failure or the error's message.
+ */
+export function skippedListing(provider: string, error: unknown): SkippedProvider {
+  return { provider, error: error instanceof HttpError && error.detail ? error.detail : errorMessage(error) };
+}
+
+/**
  * Merges the model listings of every member of a scope.
  *
  * @param scope - The endpoint's members.
@@ -188,9 +199,9 @@ export async function listScopeModels(scope: EndpointScope, catalog: ModelCatalo
       try {
         return await listMemberModels(member, catalog);
       } catch (error) {
-        const detail = error instanceof HttpError && error.detail ? error.detail : errorMessage(error);
-        console.warn(`[gateway] skipping provider "${member.provider.name}" in ${scope.label}: ${detail}`);
-        skipped.push({ provider: member.provider.name, error: detail });
+        const skip = skippedListing(member.provider.name, error);
+        console.warn(`[gateway] skipping provider "${skip.provider}" in ${scope.label}: ${skip.error}`);
+        skipped.push(skip);
         return [];
       }
     }),

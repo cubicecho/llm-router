@@ -1,11 +1,11 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, localProvider, models } from '@/storybook/fixtures';
+import { appRoutes, HOSTED_MODELS, localProvider, models, providerId } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 
-const PROVIDERS_ROUTE = 'GET /api/providers';
-const DELETE_ROUTE = 'DELETE /api/providers/ollama';
+const PROVIDERS_ROUTE = 'Providers';
+const DELETE_ROUTE = 'DeleteProvider';
 
 const meta = {
   title: 'routes/index',
@@ -55,7 +55,7 @@ export const WhileLoading: Story = {
 };
 
 export const WithNoProviders: Story = {
-  parameters: { api: { ...appRoutes(), [PROVIDERS_ROUTE]: () => [] } },
+  parameters: { api: appRoutes({ providers: [] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('No providers yet')).toBeVisible();
@@ -80,11 +80,12 @@ export const WhenTheProvidersFail: Story = {
 
 export const FlagsAProviderThatCannotBeListed: Story = {
   parameters: {
-    api: {
-      ...appRoutes(),
-      'GET /api/providers/ollama/models': () =>
-        models('ollama', [], [{ provider: 'ollama', error: 'connect ECONNREFUSED' }]),
-    },
+    api: appRoutes({
+      providerModels: {
+        ollama: models('ollama', [], [{ provider: 'ollama', error: 'connect ECONNREFUSED' }]),
+        openrouter: HOSTED_MODELS,
+      },
+    }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -115,21 +116,21 @@ export const OpensTheEditDialogOfARow: Story = {
 };
 
 export const DeletesAProviderAfterConfirming: Story = {
-  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: { deleteProvider: { id: providerId('ollama') } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete Ollama' }));
     const confirm = within(await body.findByRole('alertdialog', { name: 'Delete provider Ollama?' }));
-    await expect(apiRequest).not.toHaveBeenCalledWith(DELETE_ROUTE, undefined);
+    await expect(apiRequest).not.toHaveBeenCalledWith(DELETE_ROUTE, expect.anything());
     await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, { name: 'ollama' }));
     await waitFor(() => expect(body.getByText('Deleted provider Ollama')).toBeVisible());
   },
 };
 
 export const MarksADisabledProvider: Story = {
-  parameters: { api: { ...appRoutes(), [PROVIDERS_ROUTE]: () => [localProvider({ enabled: false })] } },
+  parameters: { api: appRoutes({ providers: [localProvider({ enabled: false })] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('disabled')).toBeVisible();

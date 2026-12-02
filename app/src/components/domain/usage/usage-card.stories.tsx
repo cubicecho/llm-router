@@ -1,11 +1,11 @@
 import { ErrorCode, HttpStatus, type UsageResponse } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
-import { LOCAL_USAGE, usage } from '@/storybook/fixtures';
+import { LOCAL_USAGE, usage, usageReport } from '@/storybook/fixtures';
 import { apiError, pending } from '@/storybook/mock-api';
 import { UsageCard } from './usage-card.tsx';
 
-const USAGE_ROUTE = 'GET /api/usage';
+const USAGE_ROUTE = 'UsageReport';
 /** The totals row and the fixture's two models. */
 const MODEL_ROW_COUNT = 3;
 /** The fixture's two days. */
@@ -34,7 +34,7 @@ function aMonthOfUsage(): UsageResponse {
 const meta = {
   component: UsageCard,
   args: { scope: { kind: 'provider', id: 'ollama' } },
-  parameters: { api: { [USAGE_ROUTE]: usage() } },
+  parameters: { api: { [USAGE_ROUTE]: { usageReport: usageReport(usage()) } } },
   decorators: [
     (Story) => (
       <div className="max-w-3xl p-6">
@@ -80,7 +80,7 @@ export const OfAWorkspace: Story = {
 };
 
 export const ShowsTheRecentDaysUntilAskedForAll: Story = {
-  parameters: { api: { [USAGE_ROUTE]: aMonthOfUsage } },
+  parameters: { api: { [USAGE_ROUTE]: () => ({ usageReport: usageReport(aMonthOfUsage()) }) } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const days = within(await canvas.findByRole('list', { name: 'Usage by day' }));
@@ -97,7 +97,9 @@ export const ShowsTheRecentDaysUntilAskedForAll: Story = {
 };
 
 export const WithNoDaysKept: Story = {
-  parameters: { api: { [USAGE_ROUTE]: () => usage({ providers: [{ ...LOCAL_USAGE, days: [] }] }) } },
+  parameters: {
+    api: { [USAGE_ROUTE]: () => ({ usageReport: usageReport(usage({ providers: [{ ...LOCAL_USAGE, days: [] }] })) }) },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // Counts from before the router kept days, or older than it keeps them: the totals stand alone.

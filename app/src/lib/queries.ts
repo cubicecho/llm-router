@@ -295,7 +295,7 @@ export function useUpdateWorkspace(): Mutation<WorkspaceStatus, UpdateWorkspaceR
     onSuccess: (saved) => {
       // Held at once, not after the refetch: the next change is built on the workspace on screen.
       queryClient.setQueryData(queryKeys.workspace(saved.slug), saved);
-      // A rename moves the workspace's counts to its new slug.
+      // A new slug moves the workspace's counts, which are reported under it.
       invalidate(...WORKSPACE_CHANGE_KEYS, queryKeys.usage);
     },
   });

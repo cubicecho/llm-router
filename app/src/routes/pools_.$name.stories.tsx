@@ -1,12 +1,11 @@
-import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, pool } from '@/storybook/fixtures';
-import { apiError, apiRequest, pending } from '@/storybook/mock-api';
+import { appRoutes, pool, poolId, poolRow } from '@/storybook/fixtures';
+import { apiRequest, pending } from '@/storybook/mock-api';
 
-const POOL_ROUTE = 'GET /api/pools/qwen3';
-const UPDATE_ROUTE = 'PATCH /api/pools/qwen3';
-const DELETE_ROUTE = 'DELETE /api/pools/qwen3';
+const POOL_ROUTE = 'Pool';
+const UPDATE_ROUTE = 'UpdatePool';
+const DELETE_ROUTE = 'DeletePool';
 
 const meta = {
   title: 'routes/pools-name',
@@ -34,7 +33,7 @@ export const ShowsThePool: Story = {
 };
 
 export const ShowsBoundedLoadOffWithoutAffinity: Story = {
-  parameters: { api: { ...appRoutes(), [POOL_ROUTE]: () => pool({ affinity: 'none' }) } },
+  parameters: { api: appRoutes({ pools: [pool({ affinity: 'none' })] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('None')).toBeVisible();
@@ -54,41 +53,40 @@ export const WhileLoading: Story = {
 
 export const WhenThePoolDoesNotExist: Story = {
   parameters: {
+    // No pool has the name, so the router answers none and the page says so.
     route: '/pools/missing',
-    api: {
-      ...appRoutes(),
-      'GET /api/pools/missing': apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Unknown pool "missing"'),
-    },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const alert = within(await canvas.findByRole('alert'));
     await expect(alert.getByText('Could not load pool')).toBeVisible();
-    await expect(alert.getByText('Unknown pool "missing"')).toBeVisible();
+    await expect(alert.getByText('Pool "missing" not found')).toBeVisible();
     await expect(canvas.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument();
   },
 };
 
 export const SwitchesThePoolOff: Story = {
-  parameters: { api: { ...appRoutes(), [UPDATE_ROUTE]: () => pool({ enabled: false }) } },
+  parameters: { api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ updatePool: poolRow(pool({ enabled: false })) }) } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Enabled' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { enabled: false }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { name: 'qwen3', set: { enabled: false } }),
+    );
     await waitFor(() => expect(body.getByText('Disabled qwen3')).toBeVisible());
   },
 };
 
 export const DeletesThePoolAndGoesBack: Story = {
-  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: { deletePool: { id: poolId('qwen3') } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete qwen3' }));
     const confirm = within(await body.findByRole('alertdialog', { name: 'Delete pool qwen3?' }));
     await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, { name: 'qwen3' }));
     await expect(await canvas.findByRole('heading', { name: 'Pools', level: 1 })).toBeVisible();
   },
 };

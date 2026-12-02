@@ -1,18 +1,16 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { HOSTED_MODELS, hostedProvider, LOCAL_MODELS, localProvider, workspace } from '@/storybook/fixtures';
+import { appRoutes, localProvider, providerId, workspace, workspaceId, workspaceRow } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 import { MembersCard } from './members-card.tsx';
 
-const PROVIDERS_ROUTE = 'GET /api/providers';
-const UPDATE_ROUTE = 'PATCH /api/workspaces/research';
+const PROVIDERS_ROUTE = 'Providers';
+const SET_MEMBERS_ROUTE = 'SetWorkspaceMembers';
 
 const routes = {
-  [PROVIDERS_ROUTE]: [localProvider(), hostedProvider()],
-  'GET /api/providers/ollama/models': LOCAL_MODELS,
-  'GET /api/providers/openrouter/models': HOSTED_MODELS,
-  [UPDATE_ROUTE]: () => workspace(),
+  ...appRoutes(),
+  [SET_MEMBERS_ROUTE]: () => ({ setWorkspaceMembers: workspaceRow(workspace()) }),
 };
 
 const meta = {
@@ -46,18 +44,19 @@ export const SwitchesAProviderOffAndKeepsItsModels: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve openrouter' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        members: {
-          ollama: { enabled: true },
-          openrouter: { enabled: false, models: ['anthropic/claude-opus-5-5'] },
-        },
+      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
+        workspaceId: workspaceId('research'),
+        members: [
+          { providerId: providerId('ollama'), enabled: true, models: null },
+          { providerId: providerId('openrouter'), enabled: false, models: ['anthropic/claude-opus-5-5'] },
+        ],
       }),
     );
   },
 };
 
 export const HoldsEverySwitchWhileAChangeIsSaving: Story = {
-  parameters: { api: { ...routes, [UPDATE_ROUTE]: pending() } },
+  parameters: { api: { ...routes, [SET_MEMBERS_ROUTE]: pending() } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve openrouter' }));
@@ -78,8 +77,12 @@ export const SwitchesOnAProviderThatIsNotAMember: Story = {
     await expect(canvas.queryByRole('button', { name: 'Choose models of openrouter' })).not.toBeInTheDocument();
     await userEvent.click(toggle);
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        members: { ollama: { enabled: true }, openrouter: { enabled: true } },
+      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
+        workspaceId: workspaceId('research'),
+        members: [
+          { providerId: providerId('ollama'), enabled: true, models: null },
+          { providerId: providerId('openrouter'), enabled: true, models: null },
+        ],
       }),
     );
   },
@@ -95,7 +98,7 @@ export const OpensTheModelChoiceOfAMember: Story = {
 };
 
 export const MarksADisabledProvider: Story = {
-  parameters: { api: { ...routes, [PROVIDERS_ROUTE]: () => [localProvider({ enabled: false })] } },
+  parameters: { api: appRoutes({ providers: [localProvider({ enabled: false })] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('disabled')).toBeVisible();
@@ -113,7 +116,7 @@ export const WhileLoading: Story = {
 };
 
 export const WithNoProviders: Story = {
-  parameters: { api: { ...routes, [PROVIDERS_ROUTE]: () => [] } },
+  parameters: { api: appRoutes({ providers: [] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('No providers yet.')).toBeVisible();
@@ -139,7 +142,7 @@ export const SaysWhyASwitchWasRefused: Story = {
   parameters: {
     api: {
       ...routes,
-      [UPDATE_ROUTE]: apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Workspace "research" not found'),
+      [SET_MEMBERS_ROUTE]: apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Workspace "research" not found'),
     },
   },
   play: async ({ canvasElement }) => {

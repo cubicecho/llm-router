@@ -1,13 +1,20 @@
-import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, hostedProvider, localProvider, models } from '@/storybook/fixtures';
-import { apiError, apiRequest, pending } from '@/storybook/mock-api';
+import {
+  appRoutes,
+  HOSTED_MODELS,
+  hostedProvider,
+  localProvider,
+  models,
+  providerId,
+  providerRow,
+} from '@/storybook/fixtures';
+import { apiRequest, pending } from '@/storybook/mock-api';
 
-const PROVIDER_ROUTE = 'GET /api/providers/ollama';
-const MODELS_ROUTE = 'GET /api/providers/ollama/models';
-const UPDATE_ROUTE = 'PATCH /api/providers/ollama';
-const DELETE_ROUTE = 'DELETE /api/providers/ollama';
+const PROVIDER_ROUTE = 'Provider';
+const MODELS_ROUTE = 'ProviderModels';
+const UPDATE_ROUTE = 'UpdateProvider';
+const DELETE_ROUTE = 'DeleteProvider';
 
 const meta = {
   title: 'routes/providers-name',
@@ -59,11 +66,8 @@ export const WhileLoading: Story = {
 
 export const WhenTheProviderDoesNotExist: Story = {
   parameters: {
+    // No provider has the name, so the router answers none and the page says so.
     route: '/providers/missing',
-    api: {
-      ...appRoutes(),
-      'GET /api/providers/missing': apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Provider "missing" not found'),
-    },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -76,10 +80,12 @@ export const WhenTheProviderDoesNotExist: Story = {
 
 export const WhenTheProviderCannotBeListed: Story = {
   parameters: {
-    api: {
-      ...appRoutes(),
-      [MODELS_ROUTE]: () => models('ollama', [], [{ provider: 'ollama', error: 'connect ECONNREFUSED' }]),
-    },
+    api: appRoutes({
+      providerModels: {
+        ollama: models('ollama', [], [{ provider: 'ollama', error: 'connect ECONNREFUSED' }]),
+        openrouter: HOSTED_MODELS,
+      },
+    }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -89,19 +95,19 @@ export const WhenTheProviderCannotBeListed: Story = {
 };
 
 export const WithNoModels: Story = {
-  parameters: { api: { ...appRoutes(), [MODELS_ROUTE]: () => models('ollama', []) } },
+  parameters: { api: appRoutes({ providerModels: { ollama: models('ollama', []) } }) },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('The provider lists no models.')).toBeVisible();
   },
 };
 
 export const ADisabledProviderListsNothing: Story = {
-  parameters: { api: { ...appRoutes(), [PROVIDER_ROUTE]: () => localProvider({ enabled: false }) } },
+  parameters: { api: appRoutes({ providers: [localProvider({ enabled: false }), hostedProvider()] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole('switch', { name: 'Enabled' })).not.toBeChecked();
     await expect(canvas.getByText('Enable the provider to list and serve its models.')).toBeVisible();
-    await expect(apiRequest).not.toHaveBeenCalledWith(MODELS_ROUTE, undefined);
+    await expect(apiRequest).not.toHaveBeenCalledWith(MODELS_ROUTE, expect.anything());
   },
 };
 
@@ -111,7 +117,9 @@ export const RefreshesTheModels: Story = {
     await canvas.findByText('ollama/qwen3:32b');
     apiRequest.mockClear();
     await userEvent.click(canvas.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(MODELS_ROUTE, undefined));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(MODELS_ROUTE, { id: providerId('ollama'), refresh: true }),
+    );
     // The fresh listing is kept as it comes back, so the refresh is the only request for it.
     await expect(await canvas.findByRole('button', { name: 'Refresh' })).toBeEnabled();
     const listingCalls = apiRequest.mock.calls.filter(([route]) => route === MODELS_ROUTE);
@@ -120,21 +128,22 @@ export const RefreshesTheModels: Story = {
 };
 
 export const SwitchesTheProviderOff: Story = {
-  parameters: { api: { ...appRoutes(), [UPDATE_ROUTE]: () => localProvider({ enabled: false }) } },
+  parameters: {
+    api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ updateProvider: providerRow(localProvider({ enabled: false })) }) },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Enabled' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { enabled: false }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { name: 'ollama', set: { enabled: false } }),
+    );
     await waitFor(() => expect(body.getByText('Disabled Ollama')).toBeVisible());
   },
 };
 
 export const OpensTheEditDialog: Story = {
-  parameters: {
-    route: '/providers/openrouter',
-    api: { ...appRoutes(), 'GET /api/providers/openrouter': hostedProvider },
-  },
+  parameters: { route: '/providers/openrouter' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -145,14 +154,14 @@ export const OpensTheEditDialog: Story = {
 };
 
 export const DeletesTheProviderAndGoesBack: Story = {
-  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: null } },
+  parameters: { api: { ...appRoutes(), [DELETE_ROUTE]: { deleteProvider: { id: providerId('ollama') } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete Ollama' }));
     const confirm = within(await body.findByRole('alertdialog', { name: 'Delete provider Ollama?' }));
     await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, undefined));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(DELETE_ROUTE, { name: 'ollama' }));
     await expect(await canvas.findByRole('heading', { name: 'Providers', level: 1 })).toBeVisible();
   },
 };

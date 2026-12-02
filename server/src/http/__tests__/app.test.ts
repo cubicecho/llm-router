@@ -3,18 +3,21 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ErrorCode, poolConfigSchema, workspaceConfigSchema } from '@llm-router/shared';
+import { ErrorCode, poolConfigSchema, providerConfigSchema, slugify, workspaceConfigSchema } from '@llm-router/shared';
+import { eq } from 'drizzle-orm';
 import express from 'express';
 import request from 'supertest';
 import { fetch } from 'undici';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { savePool, saveWorkspace } from '../../config/writes.ts';
+import { savePool, saveProvider, saveWorkspace } from '../../config/writes.ts';
 import { SERVER_VERSION } from '../../core/version.ts';
 import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
+import { providers, workspaces } from '../../db/schema.ts';
 import { ModelCatalog } from '../../gateway/models.ts';
 import type { UpstreamFetch } from '../../gateway/upstream-fetch.ts';
 import { localDay } from '../../usage/day.ts';
 import { UsageLog } from '../../usage/log.ts';
+import { readUsage } from '../../usage/summary.ts';
 import { createApp } from '../app.ts';
 
 /** What a stub provider saw of one request. */
@@ -114,7 +117,19 @@ describe('LLM Router', () => {
       appDistDir: path.join(dataDir, 'no-such-dist'),
     });
   const authed = (req: request.Test) => req.set('Authorization', `Bearer ${token}`);
-  const addProvider = (body: Record<string, unknown>) => authed(request(app).post('/api/providers')).send(body);
+  const addProvider = (config: Record<string, unknown>) => saveProvider(db, providerConfigSchema.parse(config));
+  const addWorkspace = (config: { name: string } & Record<string, unknown>) =>
+    saveWorkspace(db, workspaceConfigSchema.parse({ slug: slugify(config.name), ...config }));
+  const addPool = (config: Record<string, unknown>) => savePool(db, poolConfigSchema.parse(config));
+  /** Changes a provider's columns as an edit in the UI does, which also makes its cached listing stale. */
+  const changeProvider = (name: string, set: { enabled?: boolean; description?: string }) =>
+    db
+      .update(providers)
+      .set({ ...set, updatedAt: new Date() })
+      .where(eq(providers.name, name));
+  /** Sends one GraphQL operation with the token. */
+  const gql = async (query: string, variables: Record<string, unknown> = {}) =>
+    (await authed(request(app).post('/graphql')).send({ query, variables })).body;
 
   beforeAll(async () => {
     db = await createTestDb();
@@ -161,8 +176,8 @@ describe('LLM Router', () => {
       expect(res.body).toEqual({ ok: false, version: SERVER_VERSION });
     });
 
-    it('requires the token on /api, in the /api envelope', async () => {
-      const res = await request(app).get('/api/status');
+    it('requires the token on /graphql, in the { error, code } envelope', async () => {
+      const res = await request(app).post('/graphql').send({ query: '{ routerStatus { version } }' });
       expect(res.status).toBe(401);
       expect(res.body.code).toBe(ErrorCode.Unauthenticated);
     });
@@ -191,167 +206,41 @@ describe('LLM Router', () => {
   });
 
   describe('providers', () => {
-    it('never returns an API key, and stores it for upstream calls', async () => {
-      const created = await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-secret' });
-      expect(created.status).toBe(201);
-      expect(created.body).toMatchObject({ name: 'alpha', apiKeySet: true, enabled: true });
-      expect(JSON.stringify(created.body)).not.toContain('sk-secret');
+    const PROVIDER_MODELS = `query($id: UUID!) {
+      providerModels(id: $id) { models { id provider upstreamId } skipped { provider error } }
+    }`;
+    const idOf = async (name: string) => (await db.query.providers.findFirst({ where: { name } }))?.id;
 
-      const list = await authed(request(app).get('/api/providers'));
-      expect(JSON.stringify(list.body)).not.toContain('sk-secret');
-      const one = await authed(request(app).get('/api/providers/alpha'));
-      expect(JSON.stringify(one.body)).not.toContain('sk-secret');
-
-      expect(await db.query.providers.findFirst()).toMatchObject({ apiKey: 'sk-secret' });
-    });
-
-    it('keeps the key on an update that leaves it out, and removes it on null', async () => {
-      await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-secret' });
-      const renamed = await authed(request(app).patch('/api/providers/alpha')).send({ displayName: 'Alpha' });
-      expect(renamed.body).toMatchObject({ displayName: 'Alpha', apiKeySet: true });
-      expect((await db.query.providers.findFirst())?.apiKey).toBe('sk-secret');
-
-      const cleared = await authed(request(app).patch('/api/providers/alpha')).send({ apiKey: null });
-      expect(cleared.body.apiKeySet).toBe(false);
-      expect((await db.query.providers.findFirst())?.apiKey).toBeNull();
-    });
-
-    it('validates input and refuses a duplicate name', async () => {
-      const bad = await addProvider({ name: 'Bad Name', baseUrl: 'ftp://x' });
-      expect(bad.status).toBe(400);
-      expect(bad.body.error).toBe('Validation failed');
-      await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl });
-      const dup = await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl });
-      expect(dup.status).toBe(409);
-    });
-
-    it('lists a provider’s models, sending its key and headers upstream', async () => {
+    it('lists a provider’s models on /graphql, sending its key and headers upstream', async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-secret', headers: { 'X-Extra': 'yes' } });
-      const res = await authed(request(app).get('/api/providers/alpha/models'));
-      expect(res.status).toBe(200);
-      expect(res.body.models).toContainEqual({ id: 'alpha/small', provider: 'alpha', upstreamId: 'small' });
-      expect(alpha.seen[0]).toMatchObject({ path: '/v1/models', authorization: 'Bearer sk-secret', extra: 'yes' });
-    });
-
-    it('reports an unreachable provider as a 502', async () => {
-      await addProvider({ name: 'dead', baseUrl: 'http://127.0.0.1:1/v1' });
-      const res = await authed(request(app).get('/api/providers/dead/models'));
-      expect(res.status).toBe(502);
-      expect(res.body.code).toBe(ErrorCode.UpstreamFailed);
-    });
-
-    it('takes a deleted provider out of its workspaces', async () => {
-      await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl });
-      await authed(request(app).post('/api/workspaces')).send({ name: 'Team', members: { alpha: {} } });
-      const deleted = await authed(request(app).delete('/api/providers/alpha'));
-      expect(deleted.status).toBe(204);
-      expect((await authed(request(app).get('/api/workspaces/team'))).body.members).toEqual({});
-    });
-  });
-
-  describe('workspaces', () => {
-    it('creates, renames and deletes a workspace, whose URL outlives a rename', async () => {
-      await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl });
-      const created = await authed(request(app).post('/api/workspaces')).send({
-        name: 'My Team',
-        members: { alpha: { models: ['small'] } },
+      const answer = await gql(PROVIDER_MODELS, { id: await idOf('alpha') });
+      expect(answer.data.providerModels.models).toContainEqual({
+        id: 'alpha/small',
+        provider: 'alpha',
+        upstreamId: 'small',
       });
-      expect(created.status).toBe(201);
-      expect(created.body).toMatchObject({ slug: 'my-team', path: '/w/my-team/v1' });
+      expect(alpha.seen[0]).toMatchObject({ path: '/v1/models', authorization: 'Bearer sk-secret', extra: 'yes' });
+      expect(JSON.stringify(answer)).not.toContain('sk-secret');
+    });
 
-      const unknownMember = await authed(request(app).patch('/api/workspaces/my-team')).send({ members: { nope: {} } });
-      expect(unknownMember.status).toBe(400);
-
-      const renamed = await authed(request(app).patch('/api/workspaces/my-team')).send({ name: 'Other' });
-      expect(renamed.body).toMatchObject({ name: 'Other', slug: 'my-team' });
-
-      expect((await authed(request(app).delete('/api/workspaces/my-team'))).status).toBe(204);
-      expect((await authed(request(app).get('/api/workspaces'))).body).toEqual([]);
+    it('names an unreachable provider under skipped, with why', async () => {
+      await addProvider({ name: 'dead', baseUrl: 'http://127.0.0.1:1/v1' });
+      const answer = await gql(PROVIDER_MODELS, { id: await idOf('dead') });
+      expect(answer.errors).toBeUndefined();
+      expect(answer.data.providerModels.models).toEqual([]);
+      expect(answer.data.providerModels.skipped).toEqual([{ provider: 'dead', error: expect.any(String) }]);
     });
   });
 
   describe('pools', () => {
-    const createPool = (body: Record<string, unknown>) => authed(request(app).post('/api/pools')).send(body);
-
     beforeEach(async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl });
       await addProvider({ name: 'beta', baseUrl: beta.baseUrl });
     });
 
-    it('creates, updates and deletes a pool', async () => {
-      const created = await createPool({
-        name: 'shared',
-        maxLoadFactor: 1.5,
-        targets: [{ provider: 'alpha', model: 'small' }],
-      });
-      expect(created.status).toBe(201);
-      expect(created.body).toMatchObject({ name: 'shared', strategy: 'least-busy', affinity: 'sticky' });
-      expect((await createPool({ name: 'shared' })).status).toBe(409);
-
-      const updated = await authed(request(app).patch('/api/pools/shared')).send({
-        strategy: 'round-robin',
-        maxLoadFactor: null,
-      });
-      expect(updated.body.strategy).toBe('round-robin');
-      expect(updated.body.maxLoadFactor).toBeUndefined();
-      expect(updated.body.targets).toEqual([{ provider: 'alpha', model: 'small' }]);
-
-      expect((await authed(request(app).get('/api/pools'))).body.map((pool: { name: string }) => pool.name)).toEqual([
-        'shared',
-      ]);
-      expect((await authed(request(app).delete('/api/pools/shared'))).status).toBe(204);
-      expect((await authed(request(app).get('/api/pools/shared'))).status).toBe(404);
-    });
-
-    it('refuses a target whose provider does not exist, and a load factor below 1', async () => {
-      expect((await createPool({ name: 'shared', targets: [{ provider: 'nope', model: 'm' }] })).status).toBe(400);
-      expect((await createPool({ name: 'shared', maxLoadFactor: 0.5 })).status).toBe(400);
-    });
-
-    it('takes a deleted provider out of its pools, and a deleted pool off its workspaces', async () => {
-      await createPool({
-        name: 'shared',
-        targets: [
-          { provider: 'alpha', model: 'small' },
-          { provider: 'beta', model: 'org/embed' },
-        ],
-      });
-      const team = await authed(request(app).post('/api/workspaces')).send({ name: 'Team', pools: ['shared'] });
-      expect(team.body.pools).toEqual(['shared']);
-      const unknownPool = await authed(request(app).patch('/api/workspaces/team')).send({ pools: ['nope'] });
-      expect(unknownPool.status).toBe(400);
-
-      await authed(request(app).delete('/api/providers/beta'));
-      expect((await authed(request(app).get('/api/pools/shared'))).body.targets).toEqual([
-        { provider: 'alpha', model: 'small' },
-      ]);
-
-      await authed(request(app).delete('/api/pools/shared'));
-      expect((await authed(request(app).get('/api/workspaces/team'))).body.pools).toEqual([]);
-    });
-
-    it('reports each target’s requests in flight and whether its provider is enabled', async () => {
-      await createPool({
-        name: 'shared',
-        targets: [
-          { provider: 'alpha', model: 'small' },
-          { provider: 'beta', model: 'org/embed' },
-        ],
-      });
-      await authed(request(app).patch('/api/providers/beta')).send({ enabled: false });
-
-      const load = await authed(request(app).get('/api/pools/shared/load'));
-      expect(load.body).toEqual({
-        targets: [
-          { provider: 'alpha', model: 'small', inFlight: 0, available: true },
-          { provider: 'beta', model: 'org/embed', inFlight: 0, available: false },
-        ],
-      });
-    });
-
     it('forwards a request for a pool to its target, through a workspace that serves it', async () => {
-      await createPool({ name: 'shared', targets: [{ provider: 'alpha', model: 'small' }] });
-      await authed(request(app).post('/api/workspaces')).send({ name: 'Team', pools: ['shared'] });
+      await addPool({ name: 'shared', targets: [{ provider: 'alpha', model: 'small' }] });
+      await addWorkspace({ name: 'Team', pools: ['shared'] });
 
       const res = await authed(request(app).post('/w/team/v1/chat/completions')).send({
         model: 'shared',
@@ -382,16 +271,13 @@ describe('LLM Router', () => {
     });
 
     it('leaves a disabled provider out', async () => {
-      await authed(request(app).patch('/api/providers/beta')).send({ enabled: false });
+      await changeProvider('beta', { enabled: false });
       const res = await authed(request(app).get('/v1/models'));
       expect(res.body.data.map((model: { id: string }) => model.id)).not.toContain('beta/org/embed');
     });
 
     it('lists only a workspace’s members, filtered by each allowlist', async () => {
-      await authed(request(app).post('/api/workspaces')).send({
-        name: 'team',
-        members: { alpha: { models: ['small'] }, beta: {} },
-      });
+      await addWorkspace({ name: 'team', members: { alpha: { models: ['small'] }, beta: {} } });
       const res = await authed(request(app).get('/w/team/v1/models'));
       expect(res.body.data.map((model: { id: string }) => model.id)).toEqual(['alpha/small', 'beta/org/embed']);
 
@@ -402,22 +288,26 @@ describe('LLM Router', () => {
       expect(hidden.body.error.code).toBe('model_not_found');
     });
 
-    it('skips a member that cannot be listed, and says so on /api', async () => {
+    it('skips a member that cannot be listed, and says so on /graphql', async () => {
       await addProvider({ name: 'dead', baseUrl: 'http://127.0.0.1:1/v1' });
-      await authed(request(app).post('/api/workspaces')).send({ name: 'team', members: { dead: {}, beta: {} } });
+      await addWorkspace({ name: 'team', members: { dead: {}, beta: {} } });
       const res = await authed(request(app).get('/w/team/v1/models'));
       expect(res.status).toBe(200);
       expect(res.body.data.map((model: { id: string }) => model.id)).toEqual(['beta/org/embed']);
 
-      const api = await authed(request(app).get('/api/workspaces/team/models'));
-      expect(api.body.models).toEqual([{ id: 'beta/org/embed', provider: 'beta', upstreamId: 'org/embed' }]);
-      expect(api.body.skipped).toHaveLength(1);
-      expect(api.body.skipped[0].provider).toBe('dead');
+      const team = await db.query.workspaces.findFirst({ where: { slug: 'team' } });
+      const answer = await gql(
+        'query($id: UUID!) { workspaceModels(id: $id) { models { id provider upstreamId } skipped { provider } } }',
+        { id: team?.id },
+      );
+      const { models, skipped } = answer.data.workspaceModels;
+      expect(models).toEqual([{ id: 'beta/org/embed', provider: 'beta', upstreamId: 'org/embed' }]);
+      expect(skipped).toEqual([{ provider: 'dead' }]);
     });
 
     it('answers 404 for an unknown or disabled workspace', async () => {
       expect((await authed(request(app).get('/w/nope/v1/models'))).status).toBe(404);
-      await authed(request(app).post('/api/workspaces')).send({ name: 'off', enabled: false });
+      await addWorkspace({ name: 'off', enabled: false });
       const res = await authed(request(app).get('/w/off/v1/models'));
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('not_found');
@@ -443,7 +333,7 @@ describe('LLM Router', () => {
         db,
         poolConfigSchema.parse({ name: 'shared', targets: [{ provider: 'beta', model: 'org/embed' }] }),
       );
-      await authed(request(app).patch('/api/providers/beta')).send({ enabled: false });
+      await changeProvider('beta', { enabled: false });
 
       const res = await authed(request(app).get('/v1/models'));
       expect(res.body.data.map((model: { id: string }) => model.id)).not.toContain('shared');
@@ -453,7 +343,7 @@ describe('LLM Router', () => {
       await authed(request(app).get('/v1/models'));
       await authed(request(app).get('/v1/models'));
       expect(alpha.seen.filter((seen) => seen.path === '/v1/models')).toHaveLength(1);
-      await authed(request(app).patch('/api/providers/alpha')).send({ description: 'changed' });
+      await changeProvider('alpha', { description: 'changed' });
       await authed(request(app).get('/v1/models'));
       expect(alpha.seen.filter((seen) => seen.path === '/v1/models')).toHaveLength(2);
     });
@@ -466,10 +356,7 @@ describe('LLM Router', () => {
       llama = await startProvider(['qwen'], 'llamacpp');
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-alpha' });
       await addProvider({ name: 'llama', baseUrl: llama.baseUrl });
-      await authed(request(app).post('/api/workspaces')).send({
-        name: 'team',
-        members: { alpha: { models: ['small'] } },
-      });
+      await addWorkspace({ name: 'team', members: { alpha: { models: ['small'] } } });
     });
 
     afterEach(async () => {
@@ -524,7 +411,14 @@ describe('LLM Router', () => {
     });
 
     it('is never served for a miss under an API path, which is a JSON 404', async () => {
-      const cases = ['/props?model=nope/x', '/api/nope', '/v1/nope', '/w/team/nope', '/w/team/v1/nope', '/healthz/x'];
+      const cases = [
+        '/props?model=nope/x',
+        '/graphql/nope',
+        '/v1/nope',
+        '/w/team/nope',
+        '/w/team/v1/nope',
+        '/healthz/x',
+      ];
       for (const url of cases) {
         const res = await authed(request(app).get(url));
         expect(res.status, url).toBe(404);
@@ -532,8 +426,8 @@ describe('LLM Router', () => {
       }
       const workspaceMiss = await authed(request(app).post('/w/team/nope'));
       expect(workspaceMiss.body.error).toMatchObject({ type: 'invalid_request_error', code: 'not_found' });
-      const apiMiss = await authed(request(app).get('/api/nope'));
-      expect(apiMiss.body.code).toBe(ErrorCode.NotFound);
+      const graphqlMiss = await authed(request(app).get('/graphql/nope'));
+      expect(graphqlMiss.body.code).toBe(ErrorCode.NotFound);
     });
   });
 
@@ -541,10 +435,7 @@ describe('LLM Router', () => {
     beforeEach(async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-alpha' });
       await addProvider({ name: 'beta', baseUrl: beta.baseUrl });
-      await authed(request(app).post('/api/workspaces')).send({
-        name: 'team',
-        members: { alpha: { models: ['small', 'broken'] } },
-      });
+      await addWorkspace({ name: 'team', members: { alpha: { models: ['small', 'broken'] } } });
     });
 
     it('forwards a chat completion with the upstream id and the provider key', async () => {
@@ -644,14 +535,14 @@ describe('LLM Router', () => {
       authed(request(app).post(`${base}/chat/completions`)).send({ model, ...extra });
     const getUsage = async () => {
       await usage.settle();
-      return (await authed(request(app).get('/api/usage'))).body;
+      return readUsage(db);
     };
     const NOTHING = { providers: [], workspaces: [] };
 
     beforeEach(async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-alpha' });
       await addProvider({ name: 'beta', baseUrl: beta.baseUrl });
-      await authed(request(app).post('/api/workspaces')).send({ name: 'Team', members: { alpha: {} } });
+      await addWorkspace({ name: 'Team', members: { alpha: {} } });
     });
 
     it('is empty before any request', async () => {
@@ -712,10 +603,10 @@ describe('LLM Router', () => {
 
     it('keeps a renamed workspace’s counts, and a deleted one’s under the provider', async () => {
       await chat('alpha/large', {}, '/w/team/v1');
-      await authed(request(app).patch('/api/workspaces/team')).send({ name: 'Research' });
+      await db.update(workspaces).set({ name: 'Research' }).where(eq(workspaces.slug, 'team'));
       expect((await getUsage()).workspaces).toMatchObject([{ workspace: 'team', requests: 1 }]);
 
-      await authed(request(app).delete('/api/workspaces/team'));
+      await db.delete(workspaces).where(eq(workspaces.slug, 'team'));
       const counts = await getUsage();
       expect(counts.workspaces).toEqual([]);
       expect(counts.providers).toMatchObject([{ provider: 'alpha', requests: 1 }]);
@@ -736,20 +627,21 @@ describe('LLM Router', () => {
 
     it('drops a deleted provider’s counts', async () => {
       await chat('alpha/large', {}, '/w/team/v1');
-      await authed(request(app).delete('/api/providers/alpha'));
+      await db.delete(providers).where(eq(providers.name, 'alpha'));
       expect(await getUsage()).toEqual(NOTHING);
     });
 
     it('resets every count', async () => {
       await chat('alpha/large', {}, '/w/team/v1');
-      const reset = await authed(request(app).delete('/api/usage'));
-      expect(reset.status).toBe(204);
+      const reset = await gql('mutation { resetUsage }');
+      expect(reset.data.resetUsage).toBe(true);
       expect(await getUsage()).toEqual(NOTHING);
     });
 
     it('requires the token to read and to reset', async () => {
-      expect((await request(app).get('/api/usage')).status).toBe(401);
-      expect((await request(app).delete('/api/usage')).status).toBe(401);
+      for (const query of ['{ usageReport { providers { name } } }', 'mutation { resetUsage }']) {
+        expect((await request(app).post('/graphql').send({ query })).status).toBe(401);
+      }
     });
   });
 });

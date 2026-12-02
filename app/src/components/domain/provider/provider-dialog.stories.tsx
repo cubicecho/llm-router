@@ -1,17 +1,24 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { hostedProvider, localProvider } from '@/storybook/fixtures';
+import { hostedProvider, localProvider, providerId, providerRow } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 import { ProviderDialog } from './provider-dialog.tsx';
 
-const CREATE_ROUTE = 'POST /api/providers';
-const UPDATE_ROUTE = 'PATCH /api/providers/openrouter';
+const CREATE_ROUTE = 'CreateProvider';
+const UPDATE_ROUTE = 'UpdateProvider';
+const SET_KEY_ROUTE = 'SetProviderApiKey';
 const HEADERS = 'Extra headers (Name: value per line)';
 
+/** The provider the add dialog creates, as the router saves it. */
+const added = localProvider({ displayName: undefined, description: undefined });
+
 const routes = {
-  [CREATE_ROUTE]: localProvider({ displayName: undefined, description: undefined }),
-  [UPDATE_ROUTE]: hostedProvider(),
+  [CREATE_ROUTE]: { createProvider: providerRow(added) },
+  [UPDATE_ROUTE]: { updateProvider: providerRow(hostedProvider()) },
+  [SET_KEY_ROUTE]: ({ body }: { body: { id: string } }) => ({
+    setProviderApiKey: providerRow(body.id === providerId(added.name) ? added : hostedProvider()),
+  }),
 };
 
 const meta = {
@@ -47,12 +54,17 @@ export const AddsAProvider: Story = {
 
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(CREATE_ROUTE, {
-        name: 'ollama',
-        baseUrl: 'http://localhost:11434/v1',
-        enabled: true,
-        headers: { 'X-Title': 'llm-router' },
-        apiKey: 'sk-secret',
+        values: {
+          name: 'ollama',
+          baseUrl: 'http://localhost:11434/v1',
+          enabled: true,
+          headers: { 'X-Title': 'llm-router' },
+        },
       }),
+    );
+    // The key is written apart from the row, which never holds it on the way out.
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(SET_KEY_ROUTE, { id: providerId('ollama'), apiKey: 'sk-secret' }),
     );
     await waitFor(() => expect(body.getByText('Added provider ollama')).toBeVisible());
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
@@ -96,13 +108,17 @@ export const EditsAProviderAndKeepsItsKey: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
-        baseUrl: 'https://openrouter.ai/api/v1',
-        enabled: true,
-        headers: { 'X-Title': 'llm-router' },
-        displayName: 'OpenRouter',
-        description: '',
+        name: 'openrouter',
+        set: {
+          baseUrl: 'https://openrouter.ai/api/v1',
+          enabled: true,
+          headers: { 'X-Title': 'llm-router' },
+          displayName: 'OpenRouter',
+          description: null,
+        },
       }),
     );
+    await expect(apiRequest).not.toHaveBeenCalledWith(SET_KEY_ROUTE, expect.anything());
     await waitFor(() => expect(body.getByText('Saved provider openrouter')).toBeVisible());
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
   },
@@ -116,7 +132,7 @@ export const ReplacesTheStoredKey: Story = {
     await userEvent.type(dialog.getByLabelText('API key'), 'sk-new');
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, expect.objectContaining({ apiKey: 'sk-new' })),
+      expect(apiRequest).toHaveBeenCalledWith(SET_KEY_ROUTE, { id: providerId('openrouter'), apiKey: 'sk-new' }),
     );
   },
 };
@@ -129,7 +145,7 @@ export const RemovesTheStoredKey: Story = {
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Remove the stored key' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, expect.objectContaining({ apiKey: null })),
+      expect(apiRequest).toHaveBeenCalledWith(SET_KEY_ROUTE, { id: providerId('openrouter'), apiKey: null }),
     );
   },
 };

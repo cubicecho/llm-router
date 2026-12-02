@@ -75,7 +75,7 @@ export function listenHost(env: NodeJS.ProcessEnv = process.env): string | undef
 }
 
 /**
- * Whether `SECURE_LOCAL_NET` has turned bearer auth off for /api and /v1. For a trusted local network where minting and passing tokens is not worth it.
+ * Whether `SECURE_LOCAL_NET` has turned bearer auth off for /graphql and /v1. For a trusted local network where minting and passing tokens is not worth it.
  *
  * @param [env] - The process environment.
  * @returns True when the variable is set to a truthy value.
