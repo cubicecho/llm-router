@@ -2,7 +2,7 @@
 // argument, so a test passes its own.
 import path from 'node:path';
 import { DATABASE_DEFAULTS } from '@cubicecho/server-kit/db';
-import { GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../core/defaults.ts';
+import { DISCOVERY_DEFAULTS, GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../core/defaults.ts';
 
 /** The highest TCP port number. */
 const MAX_PORT = 65_535;
@@ -12,6 +12,9 @@ const DEFAULT_DATA_DIR = './data';
 
 /** The `NODE_ENV` of a production run. */
 const NODE_ENV_PRODUCTION = 'production';
+
+/** The values a flag reads as on, after trimming and lower-casing. Anything else set is off. */
+const TRUTHY = ['1', 'true', 'yes'];
 
 /** The variables of 1.x's bearer-token auth, which 2.0 no longer reads. Auth comes back in #21. */
 const RETIRED_AUTH_VARIABLES = ['LLM_ROUTER_TOKEN', 'SECURE_LOCAL_NET'] as const;
@@ -28,6 +31,21 @@ function envMs(value: string | undefined, fallback: number, min: number): number
   const parsed = Number(value?.trim() || Number.NaN);
   const isAccepted = Number.isInteger(parsed) && parsed >= min;
   return isAccepted ? parsed : fallback;
+}
+
+/**
+ * Reads an on/off flag from an env value.
+ *
+ * @param value - Raw env value.
+ * @param fallback - Used when the value is unset or empty (compose passes an unset variable as '').
+ * @returns True for `1`, `true` or `yes`, in any case; false for anything else set.
+ */
+function envFlag(value: string | undefined, fallback: boolean): boolean {
+  const normalised = (value ?? '').trim().toLowerCase();
+  if (normalised === '') {
+    return fallback;
+  }
+  return TRUTHY.includes(normalised);
 }
 
 /**
@@ -161,4 +179,14 @@ export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
     .split(',')
     .map((origin) => origin.trim())
     .filter((origin) => origin !== '');
+}
+
+/**
+ * Whether the router announces its `/v1` on the local network: `MDNS_ADVERTISE`, or off.
+ *
+ * @param [env] - The process environment.
+ * @returns True when `MDNS_ADVERTISE` is `1`, `true` or `yes`.
+ */
+export function mdnsAdvertise(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envFlag(env.MDNS_ADVERTISE, DISCOVERY_DEFAULTS.advertise);
 }
