@@ -18,6 +18,10 @@ services:
       RESPONSE_TIMEOUT_MS: ${RESPONSE_TIMEOUT_MS:-}
       # Extra browser origins allowed to call /v1, separated by commas.
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      # true announces /v1 on the LAN over mDNS. Multicast doesn't cross Docker's
+      # default bridge: it also needs `network_mode: host` on this service (and
+      # no `ports`), so leave it off otherwise.
+      MDNS_ADVERTISE: ${MDNS_ADVERTISE:-}
     restart: unless-stopped
     healthcheck:
       # /healthz answers 200 once the server is listening and Postgres answers.

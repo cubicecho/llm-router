@@ -146,6 +146,23 @@ UI. Everything else is an environment variable, read at start:
 | `RESPONSE_TIMEOUT_MS` | how long a provider may take to start answering (default 600000) |
 | `ALLOWED_ORIGINS` | extra browser origins allowed to call `/v1`, separated by commas |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS`, `HTTP_OUTBOUND_KEEP_ALIVE_TIMEOUT_MS` | idle-connection timeouts, see `.env.example` |
+| `MDNS_ADVERTISE` | `true` announces `/v1` on the local network (default `false`); see below |
+
+### Being found on the network
+
+With `MDNS_ADVERTISE=true`, the router announces its `/v1` over mDNS as an
+`_llm._tcp` service named `LLM Router on <hostname>`, marked as serving
+**models**, through
+[`@cubicecho/provider-discovery`](https://github.com/cubicecho/provider-discovery).
+Clients on the LAN that browse for it find the base URL without typing it. The
+announcement says only where `/v1` is and what kind of API it is: no model list
+and no header values. It is off by default, and is skipped when `HOST` binds
+loopback only, since nothing on the LAN could reach it then. It stops on
+shutdown.
+
+mDNS uses multicast, which Docker's default bridge network drops. In a
+container, run the router with `network_mode: host` (and drop its `ports`) for
+the announcement to reach the LAN.
 
 ### Upgrading from 1.x
 

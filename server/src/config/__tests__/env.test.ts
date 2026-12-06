@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../../core/defaults.ts';
+import { DISCOVERY_DEFAULTS, GATEWAY_DEFAULTS, HTTP_DEFAULTS } from '../../core/defaults.ts';
 import {
   allowedOrigins,
   databaseUrl,
@@ -8,6 +8,7 @@ import {
   keepAliveTimeoutMs,
   listenHost,
   listenPort,
+  mdnsAdvertise,
   outboundKeepAliveTimeoutMs,
   responseTimeoutMs,
   retiredAuthVariables,
@@ -110,5 +111,22 @@ describe('allowedOrigins', () => {
   it('is the list in ALLOWED_ORIGINS, without blanks', () => {
     expect(allowedOrigins({ ALLOWED_ORIGINS: 'https://a, ,https://b' })).toEqual(['https://a', 'https://b']);
     expect(allowedOrigins({})).toEqual([]);
+  });
+});
+
+describe('mdnsAdvertise', () => {
+  it('is off unless MDNS_ADVERTISE turns it on', () => {
+    expect(DISCOVERY_DEFAULTS.advertise).toBe(false);
+    expect(mdnsAdvertise({})).toBe(false);
+    expect(mdnsAdvertise({ MDNS_ADVERTISE: '' })).toBe(false);
+  });
+
+  it('reads 1, true and yes as on, in any case, and anything else as off', () => {
+    for (const MDNS_ADVERTISE of ['1', 'true', ' TRUE ', 'yes']) {
+      expect(mdnsAdvertise({ MDNS_ADVERTISE })).toBe(true);
+    }
+    for (const MDNS_ADVERTISE of ['0', 'false', 'no', 'on?']) {
+      expect(mdnsAdvertise({ MDNS_ADVERTISE })).toBe(false);
+    }
   });
 });

@@ -7,10 +7,12 @@ import {
   isProduction,
   listenHost,
   listenPort,
+  mdnsAdvertise,
   retiredAuthVariables,
 } from './config/env.ts';
 import { importFiles } from './config/import.ts';
 import { openDatabase } from './db/client.ts';
+import { createRouterAdvertiser, isLoopbackHost } from './discovery/advertiser.ts';
 import { createApp } from './http/app.ts';
 import { tuneInbound } from './http/tuning.ts';
 import { UsageLog } from './usage/log.ts';
@@ -29,6 +31,17 @@ async function main(): Promise<void> {
   const port = listenPort();
   // Unset binds all interfaces (Docker/LAN); set HOST=127.0.0.1 to restrict to localhost.
   const host = listenHost();
+  const isAdvertised = mdnsAdvertise();
+  const advertiser = createRouterAdvertiser({
+    isEnabled: isAdvertised,
+    port,
+    listenHost: host,
+    log: (message) => console.log(`[discovery] ${message}`),
+  });
+  const cannotAdvertise = isAdvertised && host !== undefined && isLoopbackHost(host);
+  if (cannotAdvertise) {
+    console.warn(`[discovery] MDNS_ADVERTISE is on, but the router listens on ${host} only, so it is not announced`);
+  }
   const onListen = () => {
     console.log(`[server] listening on http://${host ?? 'localhost'}:${port}`);
     console.warn(
@@ -38,10 +51,14 @@ async function main(): Promise<void> {
     for (const name of retiredAuthVariables()) {
       console.warn(`[config] ${name} is set, but 2.0 no longer reads it.`);
     }
+    // After listen, so whoever finds the announcement can already reach /v1.
+    void advertiser.sync();
   };
   const server = host === undefined ? app.listen(port, onListen) : app.listen(port, host, onListen);
   tuneInbound(server);
   stopOnSignals(server, {
+    // First, so the goodbye goes out while the router still answers.
+    before: () => advertiser.close(),
     after: async () => {
       await usage.settle();
       await close();
