@@ -117,9 +117,7 @@ export const RefreshesTheModels: Story = {
     await canvas.findByText('ollama/qwen3:32b');
     apiRequest.mockClear();
     await userEvent.click(canvas.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(MODELS_ROUTE, { id: providerId('ollama'), refresh: true }),
-    );
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(MODELS_ROUTE, { name: 'ollama', refresh: true }));
     // The fresh listing is kept as it comes back, so the refresh is the only request for it.
     await expect(await canvas.findByRole('button', { name: 'Refresh' })).toBeEnabled();
     const listingCalls = apiRequest.mock.calls.filter(([route]) => route === MODELS_ROUTE);
@@ -129,14 +127,14 @@ export const RefreshesTheModels: Story = {
 
 export const SwitchesTheProviderOff: Story = {
   parameters: {
-    api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ updateProvider: providerRow(localProvider({ enabled: false })) }) },
+    api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ saveProvider: providerRow(localProvider({ enabled: false })) }) },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Enabled' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { name: 'ollama', set: { enabled: false } }),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { name: 'ollama', values: { enabled: false } }),
     );
     await waitFor(() => expect(body.getByText('Disabled Ollama')).toBeVisible());
   },

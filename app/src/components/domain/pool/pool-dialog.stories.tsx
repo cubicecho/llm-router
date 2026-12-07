@@ -10,8 +10,8 @@ const UPDATE_ROUTE = 'UpdatePool';
 
 const routes = {
   // Functions, so the answers replace the meta's and are not merged into them.
-  [CREATE_ROUTE]: () => ({ createPool: poolRow(pool({ name: 'llama70b', targets: [] })) }),
-  [UPDATE_ROUTE]: () => ({ updatePool: poolRow(pool()) }),
+  [CREATE_ROUTE]: () => ({ savePool: poolRow(pool({ name: 'llama70b', targets: [] })) }),
+  [UPDATE_ROUTE]: () => ({ savePool: poolRow(pool()) }),
 };
 
 const meta = {
@@ -100,7 +100,7 @@ export const EditsAPoolAndTurnsBoundedLoadOff: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
         name: 'qwen3',
-        set: {
+        values: {
           description: 'Qwen3 32B on both GPU boxes.',
           strategy: 'ROUND_ROBIN',
           affinity: 'STICKY',

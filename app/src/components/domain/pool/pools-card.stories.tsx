@@ -1,15 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, pool, poolId, workspace, workspaceId, workspaceRow } from '@/storybook/fixtures';
+import { appRoutes, pool, workspace, workspaceRow } from '@/storybook/fixtures';
 import { apiRequest } from '@/storybook/mock-api';
 import { PoolsCard } from './pools-card.tsx';
 
-const SET_POOLS_ROUTE = 'SetWorkspacePools';
+const UPDATE_ROUTE = 'UpdateWorkspace';
 const EMBED = pool({ name: 'embed', enabled: false, affinity: 'none', strategy: 'round-robin' });
 
 const routes = {
   ...appRoutes({ pools: [pool(), EMBED] }),
-  [SET_POOLS_ROUTE]: () => ({ setWorkspacePools: workspaceRow(workspace({ pools: ['qwen3'] })) }),
+  [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(workspace({ pools: ['qwen3'] })) }),
 };
 
 const meta = {
@@ -43,9 +43,10 @@ export const ServesAPool: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve qwen3' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_POOLS_ROUTE, {
-        workspaceId: workspaceId('research'),
-        poolIds: [poolId('qwen3')],
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        values: {},
+        pools: ['qwen3'],
       }),
     );
   },
@@ -57,9 +58,10 @@ export const StopsServingAPool: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve qwen3' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_POOLS_ROUTE, {
-        workspaceId: workspaceId('research'),
-        poolIds: [poolId('embed')],
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        values: {},
+        pools: ['embed'],
       }),
     );
   },

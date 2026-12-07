@@ -1,14 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, POOL_LOAD, pool, poolId, poolRow, providerId } from '@/storybook/fixtures';
+import { appRoutes, POOL_LOAD, pool, poolRow } from '@/storybook/fixtures';
 import { apiRequest } from '@/storybook/mock-api';
 import { TargetsCard } from './targets-card.tsx';
 
-const SET_TARGETS_ROUTE = 'SetPoolTargets';
+const UPDATE_ROUTE = 'UpdatePool';
 
 const routes = {
   ...appRoutes(),
-  [SET_TARGETS_ROUTE]: () => ({ setPoolTargets: poolRow(pool()) }),
+  [UPDATE_ROUTE]: () => ({ savePool: poolRow(pool()) }),
 };
 
 const meta = {
@@ -64,9 +64,10 @@ export const RemovesATargetAfterAsking: Story = {
     );
     await userEvent.click(confirm.getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_TARGETS_ROUTE, {
-        poolId: poolId('qwen3'),
-        targets: [{ providerId: providerId('ollama'), model: 'qwen3:32b' }],
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        name: 'qwen3',
+        values: {},
+        targets: [{ provider: 'ollama', model: 'qwen3:32b' }],
       }),
     );
   },

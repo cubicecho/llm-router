@@ -4,6 +4,7 @@ import type { GraphQLSchema } from 'graphql';
 import type { DB } from '../db/client.ts';
 import { mapDatabaseError } from './database-errors.ts';
 import { applyRouterFields } from './router-fields.ts';
+import { applySaveFields } from './saves.ts';
 import { writeHooks } from './write-hooks.ts';
 
 /**
@@ -15,7 +16,8 @@ import { writeHooks } from './write-hooks.ts';
  * @remarks
  * A provider's API key is never served, filtered on or written through CRUD: `setProviderApiKey` writes it, and
  * `apiKeySet` says whether there is one. Usage rows are written by the proxy alone, so they are read-only here. The
- * lists a workspace or pool replaces whole have their own `set…` mutations, so their generated writes are off.
+ * lists a workspace or pool replaces whole have their own `set…` mutations, so their generated writes are off. A save
+ * that writes a row and its key, members, pools or targets at once is one `save…` mutation, in one transaction.
  */
 export function createSchema(db: DB): GraphQLSchema {
   const readOnly = new Set(['usage', 'workspaceMembers', 'workspacePools', 'poolTargets']);
@@ -41,5 +43,5 @@ export function createSchema(db: DB): GraphQLSchema {
     onWrite: writeHooks,
     onError: mapDatabaseError,
   });
-  return applyRouterFields(schema);
+  return applySaveFields(applyRouterFields(schema));
 }

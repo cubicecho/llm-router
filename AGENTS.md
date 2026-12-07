@@ -54,17 +54,27 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   (`graphql/build-schema.ts`); the router's own fields are in
   `graphql/router-fields.ts`. Members, workspace pools and pool targets are
   replaced whole by `set…` mutations, and `usage` is read-only. A broken unique
-  index answers `CONFLICT` (`graphql/database-errors.ts`). Enum values are in
-  constant case (`LEAST_BUSY`); the app maps them to the shared values.
+  index answers `CONFLICT` (`graphql/database-errors.ts`), in a hand-written
+  write too. Enum values are in constant case (`LEAST_BUSY`); the app maps them
+  to the shared values.
+- **A save is one request.** `saveProvider`, `saveWorkspace` and `savePool`
+  (`graphql/saves.ts`) create the row, or change the one named by its name or
+  slug, with its key, members, pools or targets, in one transaction: a failure
+  anywhere leaves nothing of the save behind. A part left out is kept. The app
+  saves only through them; the generated `create…`/`update…` and the `set…`
+  mutations stay for other clients. The lists themselves are written by
+  `graphql/links.ts`, which both use.
 - **The app speaks typed documents.** Each operation is a `graphql(...)` document
   in `app/src/lib/api.ts`, typed by GraphQL Code Generator's client preset
   (`app/codegen.ts`, run by `npm run codegen`), and mapped to the shapes of
   `shared/src/api.ts` the components use. Routes name rows by provider name,
-  workspace slug and pool name; the ids the mutations take are looked up by them
-  (`RowIds`). A list reads a workspace's members or a pool's targets beside the
+  workspace slug and pool name, and so does every operation the app sends: the
+  saves, and `providerModels`, `workspaceModels` and `poolLoad`, which take an id
+  or a name. A list reads a workspace's members or a pool's targets beside the
   rows, not nested in each: nested, it costs more than one query may.
 - **A provider's `apiKey` never leaves the server.** It is not on the schema:
-  `setProviderApiKey` writes it (null or empty removes it) and `apiKeySet` says
+  `saveProvider` and `setProviderApiKey` write it (null or empty removes it; left
+  out of a save, it is kept) and `apiKeySet` says
   whether there is one. A test asserts the key appears in no `/graphql` answer;
   keep it passing. `headers` are not secret and are returned.
 - **GraphQL errors, and OpenAI's envelope.** `/graphql` answers its refusals as

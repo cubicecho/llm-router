@@ -1,24 +1,20 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { hostedProvider, localProvider, providerId, providerRow } from '@/storybook/fixtures';
+import { hostedProvider, localProvider, providerRow } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 import { ProviderDialog } from './provider-dialog.tsx';
 
 const CREATE_ROUTE = 'CreateProvider';
 const UPDATE_ROUTE = 'UpdateProvider';
-const SET_KEY_ROUTE = 'SetProviderApiKey';
 const HEADERS = 'Extra headers (Name: value per line)';
 
 /** The provider the add dialog creates, as the router saves it. */
 const added = localProvider({ displayName: undefined, description: undefined });
 
 const routes = {
-  [CREATE_ROUTE]: { createProvider: providerRow(added) },
-  [UPDATE_ROUTE]: { updateProvider: providerRow(hostedProvider()) },
-  [SET_KEY_ROUTE]: ({ body }: { body: { id: string } }) => ({
-    setProviderApiKey: providerRow(body.id === providerId(added.name) ? added : hostedProvider()),
-  }),
+  [CREATE_ROUTE]: { saveProvider: providerRow(added) },
+  [UPDATE_ROUTE]: { saveProvider: providerRow(hostedProvider()) },
 };
 
 const meta = {
@@ -60,11 +56,9 @@ export const AddsAProvider: Story = {
           enabled: true,
           headers: { 'X-Title': 'llm-router' },
         },
+        // Saved with the row in the same request, and never served back.
+        apiKey: 'sk-secret',
       }),
-    );
-    // The key is written apart from the row, which never holds it on the way out.
-    await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_KEY_ROUTE, { id: providerId('ollama'), apiKey: 'sk-secret' }),
     );
     await waitFor(() => expect(body.getByText('Added provider ollama')).toBeVisible());
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
@@ -109,7 +103,7 @@ export const EditsAProviderAndKeepsItsKey: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
         name: 'openrouter',
-        set: {
+        values: {
           baseUrl: 'https://openrouter.ai/api/v1',
           enabled: true,
           headers: { 'X-Title': 'llm-router' },
@@ -118,7 +112,7 @@ export const EditsAProviderAndKeepsItsKey: Story = {
         },
       }),
     );
-    await expect(apiRequest).not.toHaveBeenCalledWith(SET_KEY_ROUTE, expect.anything());
+    // No apiKey is sent, so the stored one is kept.
     await waitFor(() => expect(body.getByText('Saved provider openrouter')).toBeVisible());
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
   },
@@ -132,7 +126,10 @@ export const ReplacesTheStoredKey: Story = {
     await userEvent.type(dialog.getByLabelText('API key'), 'sk-new');
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_KEY_ROUTE, { id: providerId('openrouter'), apiKey: 'sk-new' }),
+      expect(apiRequest).toHaveBeenCalledWith(
+        UPDATE_ROUTE,
+        expect.objectContaining({ name: 'openrouter', apiKey: 'sk-new' }),
+      ),
     );
   },
 };
@@ -145,7 +142,10 @@ export const RemovesTheStoredKey: Story = {
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Remove the stored key' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_KEY_ROUTE, { id: providerId('openrouter'), apiKey: null }),
+      expect(apiRequest).toHaveBeenCalledWith(
+        UPDATE_ROUTE,
+        expect.objectContaining({ name: 'openrouter', apiKey: null }),
+      ),
     );
   },
 };

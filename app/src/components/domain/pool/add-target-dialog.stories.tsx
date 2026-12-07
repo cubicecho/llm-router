@@ -1,16 +1,16 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, LOCAL_MODELS, pool, poolId, poolRow, providerId } from '@/storybook/fixtures';
+import { appRoutes, LOCAL_MODELS, pool, poolRow } from '@/storybook/fixtures';
 import { apiError, apiRequest } from '@/storybook/mock-api';
 import { AddTargetDialog } from './add-target-dialog.tsx';
 
-const SET_TARGETS_ROUTE = 'SetPoolTargets';
+const UPDATE_ROUTE = 'UpdatePool';
 const ONE_TARGET = pool({ targets: [{ provider: 'ollama', model: 'qwen3:32b' }] });
 
 const routes = {
   ...appRoutes(),
-  [SET_TARGETS_ROUTE]: () => ({ setPoolTargets: poolRow(pool()) }),
+  [UPDATE_ROUTE]: () => ({ savePool: poolRow(pool()) }),
 };
 
 const meta = {
@@ -34,11 +34,12 @@ export const AddsAModelOfAProvider: Story = {
     await userEvent.click(await dialog.findByRole('button', { name: 'Add target' }));
 
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_TARGETS_ROUTE, {
-        poolId: poolId('qwen3'),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        name: 'qwen3',
+        values: {},
         targets: [
-          { providerId: providerId('ollama'), model: 'qwen3:32b' },
-          { providerId: providerId('openrouter'), model: 'openai/gpt-5' },
+          { provider: 'ollama', model: 'qwen3:32b' },
+          { provider: 'openrouter', model: 'openai/gpt-5' },
         ],
       }),
     );
@@ -62,8 +63,8 @@ export const TakesATypedIdWhenTheProviderCannotBeListed: Story = {
   parameters: {
     api: {
       ...routes,
-      ProviderModels: (request: { body: { id: string } }) =>
-        request.body.id === providerId('openrouter')
+      ProviderModels: (request: { body: { name: string } }) =>
+        request.body.name === 'openrouter'
           ? apiError(
               HttpStatus.BadGateway,
               ErrorCode.UpstreamFailed,
@@ -82,11 +83,12 @@ export const TakesATypedIdWhenTheProviderCannotBeListed: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'Add target' }));
 
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_TARGETS_ROUTE, {
-        poolId: poolId('qwen3'),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        name: 'qwen3',
+        values: {},
         targets: [
-          { providerId: providerId('ollama'), model: 'qwen3:32b' },
-          { providerId: providerId('openrouter'), model: 'qwen/qwen3-32b' },
+          { provider: 'ollama', model: 'qwen3:32b' },
+          { provider: 'openrouter', model: 'qwen/qwen3-32b' },
         ],
       }),
     );
@@ -99,7 +101,7 @@ export const AsksForAProviderFirst: Story = {
     const dialog = within(await body.findByRole('dialog', { name: 'Add a target to qwen3' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Add target' }));
     await expect(await dialog.findByText('Pick the provider the model runs on')).toBeVisible();
-    await expect(apiRequest).not.toHaveBeenCalledWith(SET_TARGETS_ROUTE, expect.anything());
+    await expect(apiRequest).not.toHaveBeenCalledWith(UPDATE_ROUTE, expect.anything());
     await expect(args.onOpenChange).not.toHaveBeenCalled();
   },
 };

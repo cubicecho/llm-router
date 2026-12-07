@@ -13,13 +13,19 @@ import {
   parse,
 } from 'graphql';
 import { SERVER_VERSION } from '../core/version.ts';
-import type { Transaction } from '../db/client.ts';
-import { poolTargets, providers, usage, workspaceMembers, workspacePools, workspaces } from '../db/schema.ts';
+import { providers, usage, workspaces } from '../db/schema.ts';
 import { globalScope, workspaceScope } from '../gateway/endpoint-scope.ts';
 import { listScopeModels, type ScopedModel, skippedListing } from '../gateway/models.ts';
 import { namespaceModel } from '../gateway/naming.ts';
 import { readUsage } from '../usage/summary.ts';
 import type { Context } from './context.ts';
+import {
+  type MemberLink,
+  replacePoolTargets,
+  replaceWorkspaceMembers,
+  replaceWorkspacePools,
+  type TargetLink,
+} from './links.ts';
 
 const ROUTER_SDL = parse(`
   "The router itself."
@@ -112,14 +118,17 @@ const ROUTER_SDL = parse(`
   extend type Query {
     "The router's version, uptime and counts."
     routerStatus: RouterStatus!
-    "A provider's models, as it lists them now, or the provider under skipped when it cannot be listed. refresh skips the short cache."
-    providerModels(id: UUID!, refresh: Boolean = false): ModelListing!
-    "The models a workspace serves, from its enabled members. A member that cannot be listed is skipped."
-    workspaceModels(id: UUID!): ModelListing!
+    """
+    A provider's models, as it lists them now, or the provider under skipped when it cannot be listed. refresh skips the
+    short cache. The provider is named by its id or its name, one of the two.
+    """
+    providerModels(id: UUID, name: String, refresh: Boolean = false): ModelListing!
+    "The models a workspace serves, from its enabled members. A member that cannot be listed is skipped. By id or slug."
+    workspaceModels(id: UUID, slug: String): ModelListing!
     "The models the global /v1 serves."
     globalModels: ModelListing!
-    "Each of a pool's targets, in order, with its requests in flight."
-    poolLoad(id: UUID!): [TargetLoad!]!
+    "Each of a pool's targets, in order, with its requests in flight. The pool is named by its id or its name."
+    poolLoad(id: UUID, name: String): [TargetLoad!]!
     "Request and token counts."
     usageReport: UsageReport!
   }
@@ -146,7 +155,7 @@ const ROUTER_SDL = parse(`
  * @returns The type.
  * @throws When there is none, which means the SDL and the code disagree.
  */
-function objectType(schema: GraphQLSchema, name: string): GraphQLObjectType {
+export function objectType(schema: GraphQLSchema, name: string): GraphQLObjectType {
   const type = schema.getType(name);
   if (isObjectType(type) === false) {
     throw new Error(`The schema has no object type "${name}".`);
@@ -162,7 +171,10 @@ function objectType(schema: GraphQLSchema, name: string): GraphQLObjectType {
  * @returns The field, whose resolver is about to be set.
  * @throws When there is none, which means the SDL and the code disagree.
  */
-function field(fields: Record<string, GraphQLField<never, Context>>, name: string): GraphQLField<never, Context> {
+export function field(
+  fields: Record<string, GraphQLField<never, Context>>,
+  name: string,
+): GraphQLField<never, Context> {
   const found = fields[name];
   if (found === undefined) {
     throw new Error(`The schema has no field "${name}".`);
@@ -188,7 +200,7 @@ function toListing({ models, skipped }: { models: ScopedModel[]; skipped: { prov
  * @param what - What it is, for the message.
  * @returns The row.
  */
-function found<T>(row: T | undefined, what: string): T {
+export function found<T>(row: T | undefined, what: string): T {
   if (row === undefined) {
     throw notFound(`${what} not found`);
   }
@@ -196,19 +208,25 @@ function found<T>(row: T | undefined, what: string): T {
 }
 
 /**
- * Checks that every id names a provider.
+ * Reads which row a by-id-or-name field names.
  *
- * @param tx - The transaction.
- * @param ids - Provider ids.
- * @throws BAD_USER_INPUT naming the first that does not.
+ * @param id - The id, when the caller named the row by it.
+ * @param key - The column the other way names it by: `name`, or a workspace's `slug`.
+ * @param value - That column's value, when the caller named the row by it.
+ * @returns The filter that finds the row.
+ * @throws BAD_USER_INPUT unless exactly one of the two is given.
  */
-async function assertProvidersExist(tx: Transaction, ids: readonly string[]): Promise<void> {
-  const rows = await tx.select({ id: providers.id }).from(providers);
-  const known = new Set(rows.map((row) => row.id));
-  const unknown = ids.find((id) => known.has(id) === false);
-  if (unknown !== undefined) {
-    throw badInput(`No provider has the id ${unknown}`);
+function byIdOr<K extends string>(
+  id: string | null | undefined,
+  key: K,
+  value: string | null | undefined,
+): { id: string } | Record<K, string> {
+  const hasId = id !== undefined && id !== null;
+  const hasValue = value !== undefined && value !== null;
+  if (hasId === hasValue) {
+    throw badInput(`Name the row by its id or its ${key}, one of the two.`);
   }
+  return hasId ? { id } : ({ [key]: value } as Record<K, string>);
 }
 
 /**
@@ -238,10 +256,11 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
   };
   field(query, 'providerModels').resolve = async (
     _root,
-    args: { id: string; refresh: boolean },
+    args: { id?: string | null; name?: string | null; refresh: boolean },
     { db, catalog }: Context,
   ) => {
-    const provider = found(await db.query.providers.findFirst({ where: { id: args.id } }), 'Provider');
+    const where = byIdOr(args.id, 'name', args.name);
+    const provider = found(await db.query.providers.findFirst({ where }), 'Provider');
     if (args.refresh) {
       catalog.forget(provider.id);
     }
@@ -258,16 +277,25 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
       return { models: [], skipped: [skippedListing(provider.name, error)] };
     }
   };
-  field(query, 'workspaceModels').resolve = async (_root, { id }: { id: string }, { db, catalog }: Context) => {
-    const { slug } = found(await db.query.workspaces.findFirst({ where: { id } }), 'Workspace');
+  field(query, 'workspaceModels').resolve = async (
+    _root,
+    args: { id?: string | null; slug?: string | null },
+    { db, catalog }: Context,
+  ) => {
+    const where = byIdOr(args.id, 'slug', args.slug);
+    const { slug } = found(await db.query.workspaces.findFirst({ where }), 'Workspace');
     const scope = found(await workspaceScope(db, { slug }), 'Workspace');
     return toListing(await listScopeModels(scope, catalog));
   };
   field(query, 'globalModels').resolve = async (_root, _args, { db, catalog }: Context) =>
     toListing(await listScopeModels(await globalScope(db), catalog));
-  field(query, 'poolLoad').resolve = async (_root, { id }: { id: string }, { db, balancer }: Context) => {
+  field(query, 'poolLoad').resolve = async (
+    _root,
+    args: { id?: string | null; name?: string | null },
+    { db, balancer }: Context,
+  ) => {
     const pool = await db.query.pools.findFirst({
-      where: { id },
+      where: byIdOr(args.id, 'name', args.name),
       with: { targets: { orderBy: { position: 'asc', id: 'asc' }, with: { provider: true } } },
     });
     return found(pool, 'Pool').targets.map(({ provider, model }) => ({
@@ -304,29 +332,14 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
   };
   field(mutation, 'setWorkspaceMembers').resolve = async (
     _root,
-    args: { workspaceId: string; members: { providerId: string; enabled?: boolean; models?: string[] | null }[] },
+    { workspaceId, members }: { workspaceId: string; members: MemberLink[] },
     { db }: Context,
-  ) => {
-    const { workspaceId } = args;
-    return db.transaction(async (tx) => {
+  ) =>
+    db.transaction(async (tx) => {
       const workspace = found(await tx.query.workspaces.findFirst({ where: { id: workspaceId } }), 'Workspace');
-      await assertProvidersExist(
-        tx,
-        args.members.map((member) => member.providerId),
-      );
-      await tx.delete(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId));
-      if (args.members.length > 0) {
-        const rows = args.members.map(({ providerId, enabled, models }) => ({
-          workspaceId,
-          providerId,
-          enabled: enabled ?? true,
-          models: models ?? null,
-        }));
-        await tx.insert(workspaceMembers).values(rows);
-      }
+      await replaceWorkspaceMembers(tx, workspaceId, members);
       return workspace;
     });
-  };
   field(mutation, 'setWorkspacePools').resolve = async (
     _root,
     { workspaceId, poolIds }: { workspaceId: string; poolIds: string[] },
@@ -334,36 +347,17 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
   ) =>
     db.transaction(async (tx) => {
       const workspace = found(await tx.query.workspaces.findFirst({ where: { id: workspaceId } }), 'Workspace');
-      const known = new Set((await tx.query.pools.findMany({ columns: { id: true } })).map((pool) => pool.id));
-      const unknown = poolIds.find((id) => known.has(id) === false);
-      if (unknown !== undefined) {
-        throw badInput(`No pool has the id ${unknown}`);
-      }
-      await tx.delete(workspacePools).where(eq(workspacePools.workspaceId, workspaceId));
-      const unique = [...new Set(poolIds)];
-      if (unique.length > 0) {
-        await tx.insert(workspacePools).values(unique.map((poolId) => ({ workspaceId, poolId })));
-      }
+      await replaceWorkspacePools(tx, workspaceId, poolIds);
       return workspace;
     });
   field(mutation, 'setPoolTargets').resolve = async (
     _root,
-    { poolId, targets }: { poolId: string; targets: { providerId: string; model: string }[] },
+    { poolId, targets }: { poolId: string; targets: TargetLink[] },
     { db }: Context,
   ) =>
     db.transaction(async (tx) => {
       const pool = found(await tx.query.pools.findFirst({ where: { id: poolId } }), 'Pool');
-      await assertProvidersExist(
-        tx,
-        targets.map((target) => target.providerId),
-      );
-      if (targets.some((target) => target.model === '')) {
-        throw badInput('A target needs the model id at its provider');
-      }
-      await tx.delete(poolTargets).where(eq(poolTargets.poolId, poolId));
-      if (targets.length > 0) {
-        await tx.insert(poolTargets).values(targets.map((target, position) => ({ poolId, ...target, position })));
-      }
+      await replacePoolTargets(tx, poolId, targets);
       return pool;
     });
   field(mutation, 'resetUsage').resolve = async (_root, _args, { db }: Context) => {
