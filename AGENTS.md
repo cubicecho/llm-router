@@ -23,7 +23,6 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | `config/` | env flags, the config shapes written to the tables, and the one-off import of 1.x files |
 | `db/` | the Postgres tables (one file each in `tables/`) their relations, and the client |
 | `http/` | the Express app (`createApp`), its JSON error middleware and server timeouts; shutdown and static files are `@cubicecho/server-kit/http` |
-| `auth/` | origin guard |
 | `graphql/` | `/graphql`: the schema generated from the tables, the router's own fields (`router-fields.ts`), write checks and error mapping |
 | `gateway/` | the `/v1` endpoints: model naming, scopes, model listing, the proxy, the pool balancer |
 | `usage/` | request and token counts: reading them out of responses, writing a row per request, summing them up |
@@ -76,7 +75,7 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   (`gateway/openai-error.ts`), including the origin refusal, so client SDKs
   report it properly.
 - **There is no auth until #21.** Anyone who can reach the port can use and
-  change the router; the only guard is the origin check (`auth/middleware.ts`)
+  change the router; the only guard is server-kit's origin check (wired in `http/app.ts`)
   against DNS rebinding on `/graphql`, `/v1`, `/w/<slug>/v1` and the two `/props`.
   `LLM_ROUTER_TOKEN` and `SECURE_LOCAL_NET` are not read; boot warns when they
   are set. `ErrorCode.Unauthenticated` and its OpenAI mapping stay for #21.

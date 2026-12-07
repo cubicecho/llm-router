@@ -13,7 +13,7 @@ export function createGraphQLHandler(context: Context) {
   return createYoga<Record<string, unknown>, Context>({
     schema: createSchema(context.db),
     graphqlEndpoint: '/graphql',
-    logging: graphqlLogger,
+    logging: graphqlLogger(),
     requestId: REQUEST_ID,
     plugins: [useOperationLimits()],
     context: () => context,

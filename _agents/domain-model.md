@@ -168,7 +168,7 @@ several requests and have no day. The `resetUsage` mutation removes all.
 - **Import:** the one-off move of a 1.x router's files into an empty database, which then
   renames them `*.imported`. Owner: `config/import.ts`.
 - **No auth:** there is none until #21; anyone who can reach the port can use and change
-  the router. The origin guard (`auth/middleware.ts`) only refuses a browser page from
+  the router. The origin guard (server-kit's, wired in `http/app.ts`) only refuses a browser page from
   another site.
 - **Endpoint scope:** the providers and pools one endpoint may reach, with each member's
   allowlist and each pool's candidates. Owner: `gateway/endpoint-scope.ts`.

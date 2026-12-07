@@ -1,12 +1,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { checkHealth, createStaticHandler } from '@cubicecho/server-kit/http';
+import { checkHealth, createOriginMiddleware, createStaticHandler } from '@cubicecho/server-kit/http';
 import { GLOBAL_ENDPOINT_PATH, HttpStatus, WORKSPACE_PATH_PREFIX, workspaceEndpointPath } from '@llm-router/shared';
 import express from 'express';
-import { createOriginMiddleware } from '../auth/middleware.ts';
 import { allowedOrigins, responseTimeoutMs as envResponseTimeoutMs } from '../config/env.ts';
 import { HTTP_DEFAULTS } from '../core/defaults.ts';
-import { notFound } from '../core/errors.ts';
+import { forbidden, notFound } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import type { DB } from '../db/client.ts';
 import { PoolBalancer } from '../gateway/balancer.ts';
@@ -83,10 +82,13 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(express.json({ limit: HTTP_DEFAULTS.bodyLimit }));
 
   const responseTimeoutMs = deps.responseTimeoutMs ?? envResponseTimeoutMs();
+  // Read on every request. A DNS-rebound browser request carries a foreign Origin; there is no auth until #21.
   const getAllowedOrigins = () => allowedOrigins();
-  // Rejects a DNS-rebound browser request. The /v1 doors refuse in OpenAI's envelope, so a client SDK reports the
-  // reason. There is no auth until #21.
-  const openAiOriginGuard = createOriginMiddleware(getAllowedOrigins, sendOpenAiError);
+  // The /v1 doors refuse in OpenAI's envelope, so a client SDK reports the reason. /graphql keeps the kit's
+  // `{ error, code }`.
+  const openAiOriginGuard = createOriginMiddleware(getAllowedOrigins, (res, message) => {
+    sendOpenAiError(res, forbidden(message));
+  });
 
   // Unhealthy while Postgres does not answer, and never says why.
   app.get('/healthz', async (_req, res) => {
