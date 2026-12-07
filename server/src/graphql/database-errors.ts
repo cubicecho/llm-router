@@ -1,5 +1,6 @@
 import { badInput, conflict } from '@cubicecho/server-kit/graphql';
 import { defaultErrorMapper } from '@vantreeseba/drizzle-graphql';
+import type { GraphQLError } from 'graphql';
 
 /** Postgres's code for a unique violation. */
 const PG_UNIQUE_VIOLATION = '23505';
@@ -44,12 +45,12 @@ function pgErrorOf(error: unknown): PgErrorFields | null {
 }
 
 /**
- * The generated resolvers' error mapper: a broken constraint a person can fix is coded, the rest is masked as before.
+ * Codes a broken constraint a person can fix.
  *
- * @param error - What a generated resolver threw.
- * @returns CONFLICT for a taken name or slug, BAD_USER_INPUT for a link to nothing, or drizzle-graphql's own error.
+ * @param error - What a query threw.
+ * @returns CONFLICT for a taken name or slug, BAD_USER_INPUT for a link to nothing, or null for anything else.
  */
-export function mapDatabaseError(error: unknown): unknown {
+export function constraintError(error: unknown): GraphQLError | null {
   const pgError = pgErrorOf(error);
   const name = pgError?.constraint_name ?? pgError?.constraint;
   const uniqueMessage = UNIQUE_MESSAGES[typeof name === 'string' ? name : ''];
@@ -59,5 +60,15 @@ export function mapDatabaseError(error: unknown): unknown {
   if (pgError?.code === PG_FOREIGN_KEY_VIOLATION) {
     return badInput(FOREIGN_KEY_MESSAGE);
   }
-  return defaultErrorMapper(error);
+  return null;
+}
+
+/**
+ * The generated resolvers' error mapper: a broken constraint a person can fix is coded, the rest is masked as before.
+ *
+ * @param error - What a generated resolver threw.
+ * @returns CONFLICT for a taken name or slug, BAD_USER_INPUT for a link to nothing, or drizzle-graphql's own error.
+ */
+export function mapDatabaseError(error: unknown): unknown {
+  return constraintError(error) ?? defaultErrorMapper(error);
 }

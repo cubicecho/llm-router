@@ -66,13 +66,13 @@ export const WhenThePoolDoesNotExist: Story = {
 };
 
 export const SwitchesThePoolOff: Story = {
-  parameters: { api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ updatePool: poolRow(pool({ enabled: false })) }) } },
+  parameters: { api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ savePool: poolRow(pool({ enabled: false })) }) } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Enabled' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { name: 'qwen3', set: { enabled: false } }),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { name: 'qwen3', values: { enabled: false } }),
     );
     await waitFor(() => expect(body.getByText('Disabled qwen3')).toBeVisible());
   },

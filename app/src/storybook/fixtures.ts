@@ -432,7 +432,7 @@ export interface FixtureServer {
 
 /** The variables of an operation that names a row, as a mocked answer is handed them. */
 interface ByName {
-  body: { name?: string; slug?: string; id?: string };
+  body: { name?: string; slug?: string };
 }
 
 /**
@@ -455,25 +455,16 @@ export function appRoutes(overrides: Partial<FixtureServer> = {}): ApiRoutes {
     lanDiscovery: lanDiscovery({ enabled: false, providers: [] }),
     ...overrides,
   };
-  const providerById = ({ body }: ByName) => server.providers.find((row) => providerId(row.name) === body.id);
-  const workspaceById = ({ body }: ByName) => server.workspaces.find((row) => workspaceId(row.slug) === body.id);
   const workspaceRows = server.workspaces.map(workspaceRow);
   const poolRows = server.pools.map(poolRow);
   return {
     RouterStatus: { routerStatus: server.status },
-    RowIds: {
-      providers: server.providers.map(providerRow),
-      workspaces: workspaceRows,
-      pools: poolRows,
-    },
     Providers: { providers: server.providers.map(providerRow) },
     Provider: ({ body }: ByName) => {
       const found = server.providers.find((row) => row.name === body.name);
       return { provider: found === undefined ? null : providerRow(found) };
     },
-    ProviderModels: (request: ByName) => ({
-      providerModels: server.providerModels[providerById(request)?.name ?? ''] ?? null,
-    }),
+    ProviderModels: ({ body }: ByName) => ({ providerModels: server.providerModels[body.name ?? ''] ?? null }),
     Workspaces: {
       workspaces: workspaceRows,
       workspaceMembers: workspaceRows.flatMap((row) => row.members),
@@ -483,9 +474,7 @@ export function appRoutes(overrides: Partial<FixtureServer> = {}): ApiRoutes {
       const found = server.workspaces.find((row) => row.slug === body.slug);
       return { workspace: found === undefined ? null : workspaceRow(found) };
     },
-    WorkspaceModels: (request: ByName) => ({
-      workspaceModels: server.workspaceModels[workspaceById(request)?.slug ?? ''] ?? null,
-    }),
+    WorkspaceModels: ({ body }: ByName) => ({ workspaceModels: server.workspaceModels[body.slug ?? ''] ?? null }),
     Pools: { pools: poolRows, poolTargets: poolRows.flatMap((row) => row.targets) },
     Pool: ({ body }: ByName) => {
       const found = server.pools.find((row) => row.name === body.name);
