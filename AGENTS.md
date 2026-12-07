@@ -86,7 +86,9 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   providers and picks by sticky key (`gateway/affinity.ts`, rendezvous hashing,
   optional bounded load) or by strategy. The lease it returns holds an
   in-flight slot; `proxyToProvider` releases it in a `finally`, so every exit
-  path frees it. Counts are in memory only.
+  path frees it. Counts are in memory only, and so is how the last request to
+  each target went (`recordOutcome`, read by `poolLoad`): reported, never acted
+  on, so a failing target is still picked.
 - **Pools are global; a workspace lists the ones it serves** (`pools`), and a
   pool's targets need not be the workspace's members. Deleting a provider
   removes its targets from every pool; deleting a pool takes it off every
@@ -134,8 +136,10 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   in `http/app.ts` names them; a miss under one is a JSON 404. Add a prefix there
   when adding a route outside `/graphql` and `/v1`.
 - **Usage is a row per answered request** (`usage/log.ts`), written after the
-  answer and waited for on shutdown. Every view in `usageReport` is a sum
-  (`usage/summary.ts`). A day is the server's local day (`usage/day.ts`); only
+  answer and waited for on shutdown. A row names its workspace and, when the
+  request named one, its pool; deleting either sets it null and keeps the row
+  under its provider. Every view in `usageReport` is a sum (`usage/summary.ts`),
+  grouped by id and named by the current name. A day is the server's local day (`usage/day.ts`); only
   the last `USAGE_DEFAULTS.detailDays` are listed, so a provider's totals can
   exceed the sum of its `days`. The `resetUsage` mutation resets everything.
 - **`app/src/routeTree.gen.ts` is committed.** CI type-checks before it builds,

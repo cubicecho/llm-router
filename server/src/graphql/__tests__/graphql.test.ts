@@ -3,9 +3,10 @@ import request from 'supertest';
 import { Response } from 'undici';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
-import { providers, usage, workspaces } from '../../db/schema.ts';
+import { pools, providers, usage, workspaces } from '../../db/schema.ts';
 import { fakeWatch, lanProvider } from '../../discovery/__tests__/lan-providers.ts';
 import { createLanProviders } from '../../discovery/lan-providers.ts';
+import { PoolBalancer } from '../../gateway/balancer.ts';
 import type { UpstreamFetch } from '../../gateway/upstream-fetch.ts';
 import { createApp } from '../../http/app.ts';
 
@@ -21,9 +22,13 @@ const CREATE_PROVIDER = `mutation($values: CreateProviderInput!) {
 }`;
 const SET_KEY = `mutation($id: UUID!, $apiKey: String) { setProviderApiKey(id: $id, apiKey: $apiKey) { id apiKeySet } }`;
 
+/** When the test balancer records an outcome. */
+const CHECKED_AT = new Date('2026-12-01T12:00:00.000Z');
+
 describe('/graphql', () => {
   let db: TestDb;
   let app: ReturnType<typeof createApp>;
+  let balancer: PoolBalancer;
   /** The provider every test's stub answers for: it lists two models. */
   const fetch: UpstreamFetch = async () => Response.json({ data: [{ id: 'small' }, { id: 'large' }] });
 
@@ -46,7 +51,8 @@ describe('/graphql', () => {
 
   beforeEach(async () => {
     await resetTestDb(db);
-    app = createApp({ db, fetch, appDistDir: '/nonexistent' });
+    balancer = new PoolBalancer(Math.random, () => CHECKED_AT);
+    app = createApp({ db, fetch, balancer, appDistDir: '/nonexistent' });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -245,8 +251,48 @@ describe('/graphql', () => {
       },
     );
     await db.update(providers).set({ enabled: false });
-    const { poolLoad } = await ok(`query($id: UUID!) { poolLoad(id: $id) { available } }`, { id: pool.id });
-    expect(poolLoad).toEqual([{ available: false }]);
+    const { poolLoad } = await ok(`query($id: UUID!) { poolLoad(id: $id) { available unavailableReason } }`, {
+      id: pool.id,
+    });
+    expect(poolLoad).toEqual([{ available: false, unavailableReason: 'Provider "alpha" is disabled' }]);
+  });
+
+  it('reports how the last request to each target went', async () => {
+    const alpha = await addProvider('alpha');
+    const { createPool: pool } = await ok(`mutation { createPool(values: { name: "fast" }) { id } }`);
+    await ok(
+      `mutation($id: UUID!, $targets: [TargetInput!]!) { setPoolTargets(poolId: $id, targets: $targets) { id } }`,
+      {
+        id: pool.id,
+        targets: [
+          { providerId: alpha, model: 'small' },
+          { providerId: alpha, model: 'large' },
+        ],
+      },
+    );
+    balancer.recordOutcome(alpha, 'small', { ok: false, error: 'The provider answered 503' });
+    const { poolLoad } = await ok(
+      `query($id: UUID!) { poolLoad(id: $id) { model unavailableReason lastCheckedAt lastOk lastFailureAt lastFailure } }`,
+      { id: pool.id },
+    );
+    expect(poolLoad).toEqual([
+      {
+        model: 'small',
+        unavailableReason: null,
+        lastCheckedAt: CHECKED_AT.toISOString(),
+        lastOk: false,
+        lastFailureAt: CHECKED_AT.toISOString(),
+        lastFailure: 'The provider answered 503',
+      },
+      {
+        model: 'large',
+        unavailableReason: null,
+        lastCheckedAt: null,
+        lastOk: null,
+        lastFailureAt: null,
+        lastFailure: null,
+      },
+    ]);
   });
 
   it('takes a deleted provider out of workspaces and pools, and a deleted pool off workspaces', async () => {
@@ -315,5 +361,37 @@ describe('/graphql', () => {
     await ok(`mutation { updateWorkspace(where: { slug: { eq: "team" } }, set: { name: "Research" }) { id } }`);
     const { usageReport } = await ok('{ usageReport { workspaces { name requests } } }');
     expect(usageReport.workspaces).toEqual([{ name: 'team', requests: 1 }]);
+  });
+
+  it('names each usage summary and model by id beside its name, and reports pools', async () => {
+    const alpha = await addProvider('alpha');
+    const { createWorkspace: workspace } = await ok(
+      `mutation { createWorkspace(values: { name: "Team", slug: "team" }) { id } }`,
+    );
+    const [pool] = await db.insert(pools).values({ name: 'fast' }).returning();
+    await db.insert(usage).values({
+      providerId: alpha,
+      workspaceId: workspace.id,
+      poolId: pool?.id,
+      model: 'small',
+      day: '2026-12-01',
+    });
+    const { usageReport } = await ok(`{ usageReport {
+      providers { id name models { providerId upstreamId } }
+      workspaces { id name models { providerId provider } }
+      pools { id name requests models { providerId provider upstreamId } }
+    } }`);
+    expect(usageReport).toEqual({
+      providers: [{ id: alpha, name: 'alpha', models: [{ providerId: alpha, upstreamId: 'small' }] }],
+      workspaces: [{ id: workspace.id, name: 'team', models: [{ providerId: alpha, provider: 'alpha' }] }],
+      pools: [
+        {
+          id: pool?.id,
+          name: 'fast',
+          requests: 1,
+          models: [{ providerId: alpha, provider: 'alpha', upstreamId: 'small' }],
+        },
+      ],
+    });
   });
 });

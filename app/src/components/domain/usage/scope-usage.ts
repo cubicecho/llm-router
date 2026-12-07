@@ -1,10 +1,10 @@
 import { type DayUsage, MODEL_SEPARATOR, type TokenUsage, type UsageResponse } from '@llm-router/shared';
 import { useUsage } from '@/lib/queries';
 
-/** Whose usage is shown: one provider's, or what went through one workspace's endpoint. */
+/** Whose usage is shown: one provider's, what went through one workspace's endpoint, or what named one pool. */
 export interface UsageScope {
-  kind: 'provider' | 'workspace';
-  /** The provider's name, or the workspace's slug. */
+  kind: 'provider' | 'workspace' | 'pool';
+  /** The provider's name, the workspace's slug or the pool's name. */
   id: string;
 }
 
@@ -20,6 +20,25 @@ export interface ScopeUsage {
   days: DayUsage[];
 }
 
+/**
+ * Reads the usage of a workspace or a pool, which spans providers.
+ *
+ * @param found - The workspace's or pool's entry, when there is one.
+ * @returns Its usage, its models going by the id a client asks for.
+ */
+function acrossProviders(found: UsageResponse['workspaces' | 'pools'][number] | undefined): ScopeUsage | undefined {
+  return (
+    found && {
+      totals: found,
+      models: found.models.map((model) => ({
+        ...model,
+        id: `${model.provider}${MODEL_SEPARATOR}${model.upstreamId}`,
+      })),
+      days: found.days,
+    }
+  );
+}
+
 /** Reads one scope's usage out of the usage answer, by the scope's kind. */
 const USAGE_BY_KIND = {
   provider: (answer, name) => {
@@ -32,20 +51,9 @@ const USAGE_BY_KIND = {
       }
     );
   },
-  workspace: (answer, slug) => {
-    const found = answer.workspaces.find((entry) => entry.workspace === slug);
-    return (
-      found && {
-        totals: found,
-        // A workspace serves several providers, so its models go by the id a client asks for.
-        models: found.models.map((model) => ({
-          ...model,
-          id: `${model.provider}${MODEL_SEPARATOR}${model.upstreamId}`,
-        })),
-        days: found.days,
-      }
-    );
-  },
+  // A workspace or a pool serves several providers, so its models go by the id a client asks for.
+  workspace: (answer, slug) => acrossProviders(answer.workspaces.find((entry) => entry.workspace === slug)),
+  pool: (answer, name) => acrossProviders(answer.pools.find((entry) => entry.pool === name)),
 } satisfies Record<UsageScope['kind'], (answer: UsageResponse, id: string) => ScopeUsage | undefined>;
 
 /** The usage query and what it holds for one scope. */
@@ -56,9 +64,9 @@ export interface ScopeUsageResult {
 }
 
 /**
- * Reads one provider's or one workspace's usage out of the usage answer.
+ * Reads one provider's, workspace's or pool's usage out of the usage answer.
  *
- * @param scope - The provider or the workspace.
+ * @param scope - The provider, the workspace or the pool.
  * @returns The query, and the scope's totals, models and days.
  */
 export function useScopeUsage(scope: UsageScope): ScopeUsageResult {

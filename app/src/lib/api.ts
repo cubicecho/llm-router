@@ -349,11 +349,13 @@ graphql(`
   }
 
   fragment UsageSummaryFields on UsageSummary {
+    id
     name
     requests
     inputTokens
     outputTokens
     models {
+      providerId
       provider
       upstreamId
       requests
@@ -1067,6 +1069,11 @@ const PoolLoadQueryDocument = graphql(`
       model
       inFlight
       available
+      unavailableReason
+      lastCheckedAt
+      lastOk
+      lastFailureAt
+      lastFailure
     }
   }
 `);
@@ -1075,7 +1082,7 @@ const PoolLoadQueryDocument = graphql(`
  * Reads each target's live load.
  *
  * @param name - The pool's name.
- * @returns Each target with its requests in flight and whether its provider is enabled.
+ * @returns Each target with its requests in flight, whether the pool skips it and why, and how its last request went.
  */
 export async function getPoolLoad(name: string): Promise<PoolLoad> {
   const id = idOf((await rowIds()).pools, name, 'Pool');
@@ -1091,6 +1098,9 @@ const UsageReportQueryDocument = graphql(`
       workspaces {
         ...UsageSummaryFields
       }
+      pools {
+        ...UsageSummaryFields
+      }
     }
   }
 `);
@@ -1098,14 +1108,23 @@ const UsageReportQueryDocument = graphql(`
 /**
  * Reads the request and token counts.
  *
- * @returns Every provider that has been called and every workspace that has been called through, each with its
- * totals, its models and its recent days.
+ * @returns Every provider that has been called, every workspace that has been called through and every pool that has
+ * been asked for, each with its id, its totals, its models and its recent days.
  */
 export async function getUsage(): Promise<UsageResponse> {
   const { usageReport } = await request(UsageReportQueryDocument, {});
   return usageResponseSchema.parse({
-    providers: usageReport.providers.map(({ name, ...summary }) => ({ provider: name, ...summary })),
-    workspaces: usageReport.workspaces.map(({ name, ...summary }) => ({ workspace: name, ...summary })),
+    providers: usageReport.providers.map(({ id, name, ...summary }) => ({
+      providerId: id,
+      provider: name,
+      ...summary,
+    })),
+    workspaces: usageReport.workspaces.map(({ id, name, ...summary }) => ({
+      workspaceId: id,
+      workspace: name,
+      ...summary,
+    })),
+    pools: usageReport.pools.map(({ id, name, ...summary }) => ({ poolId: id, pool: name, ...summary })),
   });
 }
 

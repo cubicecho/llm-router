@@ -10,7 +10,7 @@ import type { ProviderRow } from '../db/schema.ts';
 import type { ServedBy, UsageLog } from '../usage/log.ts';
 import { UsageReader } from '../usage/reader.ts';
 import { affinityKey, SESSION_HEADER } from './affinity.ts';
-import type { PoolBalancer } from './balancer.ts';
+import type { PoolBalancer, TargetOutcome } from './balancer.ts';
 import { type EndpointScope, exposesModel, type ScopePool } from './endpoint-scope.ts';
 import { splitNamespacedModel } from './naming.ts';
 import { ModelNotFoundError } from './openai-error.ts';
@@ -43,6 +43,12 @@ const EVENT_STREAM_TYPE = 'text/event-stream';
 
 /** What a provider's refusal names when it is `stream_options.include_usage` it will not take. */
 const REFUSES_STREAM_USAGE = /stream_options|include_usage/i;
+
+/** The lowest status of a provider's own failure. */
+const SERVER_ERROR_STATUS = 500;
+
+/** The status of a provider that is turning requests away for now. */
+const TOO_MANY_REQUESTS = 429;
 
 /** The lowest and highest status of a refusal of the request itself. */
 const CLIENT_ERROR_STATUSES = { lowest: 400, highest: 499 } as const;
@@ -110,6 +116,8 @@ export interface RoutedBody {
   body: Record<string, unknown>;
   /** Frees the pool target's in-flight slot once the answer ends; does nothing for a provider's model id. */
   release: () => void;
+  /** The pool the body named; left out for a provider's model id. */
+  poolId?: string;
 }
 
 /** The release of a request that holds no pool slot. */
@@ -143,7 +151,7 @@ function routeToPool(scopePool: ScopePool, body: Record<string, unknown>, routin
   const isSticky = pool.affinity === PoolAffinity.Sticky;
   const key = isSticky ? affinityKey(body, routing.sessionHeader) : undefined;
   const lease = routing.balancer.acquire(pool, candidates, key);
-  return { provider: lease.provider, body: { ...body, model: lease.model }, release: lease.release };
+  return { provider: lease.provider, body: { ...body, model: lease.model }, release: lease.release, poolId: pool.id };
 }
 
 /**
@@ -290,7 +298,12 @@ function upstreamTarget(call: ProxyCall, req: Request): UpstreamTarget {
     url: `${upstreamUrl(provider.baseUrl, path)}${search}`,
     body: hasRefusedUsage ? routed.body : withStreamUsage(pathSegments.join('/'), routed.body),
     bareBody: routed.body,
-    served: { workspaceId: scope.workspaceId, providerId: provider.id, upstreamId: String(routed.body.model) },
+    served: {
+      workspaceId: scope.workspaceId,
+      poolId: routed.poolId,
+      providerId: provider.id,
+      upstreamId: String(routed.body.model),
+    },
     release: routed.release,
   };
 }
@@ -390,6 +403,17 @@ async function askWithStreamUsage(
 }
 
 /**
+ * Tells what a provider's status says about the provider, rather than about the request.
+ *
+ * @param status - The provider's status.
+ * @returns A failure for a 5xx or a 429; answered for anything else, a refused request included.
+ */
+export function answerOutcome(status: number): TargetOutcome {
+  const isFailure = status >= SERVER_ERROR_STATUS || status === TOO_MANY_REQUESTS;
+  return isFailure ? { ok: false, error: `The provider answered ${status}` } : { ok: true };
+}
+
+/**
  * Makes a pass-through stream that shows each chunk to a usage reader.
  *
  * @param reader - Reads the token counts out of the body as it goes by.
@@ -429,7 +453,19 @@ async function forwardToTarget(call: ProxyCall, target: UpstreamTarget, req: Req
     clientGone.abort();
   }
 
-  const upstream = await askWithStreamUsage(call, target, req, clientGone.signal);
+  const recordOutcome = (outcome: TargetOutcome): void =>
+    call.balancer.recordOutcome(provider.id, served.upstreamId, outcome);
+  let upstream: UpstreamResponse;
+  try {
+    upstream = await askWithStreamUsage(call, target, req, clientGone.signal);
+  } catch (error) {
+    // A client that left says nothing about the provider.
+    if (clientGone.signal.aborted === false) {
+      recordOutcome({ ok: false, error: errorMessage(error) });
+    }
+    throw error;
+  }
+  recordOutcome(answerOutcome(upstream.status));
 
   forwardHead(upstream, res);
   if (upstream.body === null) {
@@ -457,6 +493,7 @@ async function forwardToTarget(call: ProxyCall, target: UpstreamTarget, req: Req
     // The head is sent, so there is no status left to report with: cut the connection and let the client see it.
     if (didProviderBreak) {
       console.warn(`[gateway] stream from provider "${provider.name}" broke: ${errorMessage(error)}`);
+      recordOutcome({ ok: false, error: `The answer broke off: ${errorMessage(error)}` });
     }
     res.destroy();
   } finally {
