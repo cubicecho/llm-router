@@ -113,16 +113,19 @@ not their providers are its members. A pool suits several self-hosted servers
 ## Usage
 
 The router counts the requests a provider answered and the tokens it reported
-for them, in and out: per provider, per model, per workspace and per day. The
-Providers and Workspaces pages show each one's totals, a provider's or a
-workspace's page breaks them down by model and by day, and the `usageReport`
-query on `/graphql` returns the same numbers. Each answered request is a row in
+for them, in and out: per provider, per model, per workspace, per pool and per
+day. The Providers and Workspaces pages show each one's totals, a provider's,
+a workspace's or a pool's page breaks them down by model and by day, and the
+`usageReport` query on `/graphql` returns the same numbers, each named by its
+id beside its name. Each answered request is a row in
 Postgres.
 
 - **Per workspace** is what went through that workspace's endpoint
   (`/w/<slug>/v1`). A request to the plain `/v1` counts for its provider and
   for no workspace. Renaming a workspace keeps its counts; deleting it leaves
   them with the providers that answered.
+- **Per pool** is what asked for that pool by name, under the target that
+  answered each request. Deleting a pool leaves its counts with the providers.
 - **Per day** is the router's own calendar day, in its time zone. The last
   90 days are listed one by one; the totals are all-time.
 - **Settings → Reset usage** (the `resetUsage` mutation) sets every count back to

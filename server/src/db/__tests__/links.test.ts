@@ -24,7 +24,7 @@ describe('links between tables', () => {
     await db.insert(workspaceMembers).values({ workspaceId, providerId, models: ['gpt'] });
     await db.insert(poolTargets).values({ poolId, providerId, model: 'gpt', position: 0 });
     await db.insert(workspacePools).values({ workspaceId, poolId });
-    await db.insert(usage).values({ day: '2026-12-01', workspaceId, providerId, model: 'gpt' });
+    await db.insert(usage).values({ day: '2026-12-01', workspaceId, poolId, providerId, model: 'gpt' });
   });
 
   it('takes a deleted provider out of workspaces and pools, and its usage with it', async () => {
@@ -41,10 +41,12 @@ describe('links between tables', () => {
     expect(row).toMatchObject({ workspaceId: null, requests: 1 });
   });
 
-  it('takes a deleted pool off every workspace', async () => {
+  it('takes a deleted pool off every workspace, and keeps its usage under its provider', async () => {
     await db.delete(pools);
     expect(await db.$count(workspacePools)).toBe(0);
     expect(await db.$count(workspaces)).toBe(1);
+    const [row] = await db.select().from(usage);
+    expect(row).toMatchObject({ poolId: null, requests: 1 });
   });
 
   it('refuses a second provider with the same name', async () => {

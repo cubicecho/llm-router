@@ -3,6 +3,7 @@ import {
   modelsResponseSchema,
   type PoolLoad,
   type PoolStatus,
+  type PoolUsage,
   type ProviderStatus,
   type ProviderUsage,
   poolLoadSchema,
@@ -10,6 +11,7 @@ import {
   providerStatusSchema,
   type RouterStatus,
   routerStatusSchema,
+  type TargetLoad,
   type UsageResponse,
   usageResponseSchema,
   type WorkspaceStatus,
@@ -133,11 +135,34 @@ export function pool(overrides: Partial<PoolStatus> = {}): PoolStatus {
   });
 }
 
+/**
+ * Builds one target's live load: available, idle, and never asked since the router started.
+ *
+ * @param provider - The target's provider.
+ * @param model - The model's id at the provider.
+ * @param [overrides] - Any part of the load to replace.
+ * @returns The load.
+ */
+export function targetLoad(provider: string, model: string, overrides: Partial<TargetLoad> = {}): TargetLoad {
+  return {
+    provider,
+    model,
+    inFlight: 0,
+    available: true,
+    unavailableReason: null,
+    lastCheckedAt: null,
+    lastOk: null,
+    lastFailureAt: null,
+    lastFailure: null,
+    ...overrides,
+  };
+}
+
 /** The fixture pool's live load: three requests on the first target, none on the second. */
 export const POOL_LOAD: PoolLoad = poolLoadSchema.parse({
   targets: [
-    { provider: 'ollama', model: 'qwen3:32b', inFlight: 3, available: true },
-    { provider: 'openrouter', model: 'qwen/qwen3-32b', inFlight: 0, available: true },
+    targetLoad('ollama', 'qwen3:32b', { inFlight: 3, lastCheckedAt: '2026-10-09T12:00:00.000Z', lastOk: true }),
+    targetLoad('openrouter', 'qwen/qwen3-32b'),
   ],
 });
 
@@ -159,6 +184,7 @@ export function routerStatus(overrides: Partial<RouterStatus> = {}): RouterStatu
 
 /** What the local provider has been asked for: one busy chat model and one embedding model, over two days. */
 export const LOCAL_USAGE: ProviderUsage = {
+  providerId: 'provider-ollama',
   provider: 'ollama',
   requests: 42,
   inputTokens: 1_250_300,
@@ -175,23 +201,58 @@ export const LOCAL_USAGE: ProviderUsage = {
 
 /** What went through the research workspace's endpoint: part of the local provider's chat traffic, on one day. */
 export const RESEARCH_USAGE: WorkspaceUsage = {
+  workspaceId: 'workspace-research',
   workspace: 'research',
   requests: 12,
   inputTokens: 250_300,
   outputTokens: 40_120,
-  models: [{ provider: 'ollama', upstreamId: 'qwen3:32b', requests: 12, inputTokens: 250_300, outputTokens: 40_120 }],
+  models: [
+    {
+      providerId: 'provider-ollama',
+      provider: 'ollama',
+      upstreamId: 'qwen3:32b',
+      requests: 12,
+      inputTokens: 250_300,
+      outputTokens: 40_120,
+    },
+  ],
   days: [{ day: '2026-10-08', requests: 12, inputTokens: 250_300, outputTokens: 40_120 }],
+};
+
+/** What named the qwen3 pool: part of the local provider's chat traffic, on one day. */
+export const QWEN_POOL_USAGE: PoolUsage = {
+  poolId: 'pool-qwen3',
+  pool: 'qwen3',
+  requests: 8,
+  inputTokens: 80_000,
+  outputTokens: 12_000,
+  models: [
+    {
+      providerId: 'provider-ollama',
+      provider: 'ollama',
+      upstreamId: 'qwen3:32b',
+      requests: 8,
+      inputTokens: 80_000,
+      outputTokens: 12_000,
+    },
+  ],
+  days: [{ day: '2026-10-09', requests: 8, inputTokens: 80_000, outputTokens: 12_000 }],
 };
 
 /**
  * Builds the usage answer.
  *
- * @param [overrides] - The providers or the workspaces to answer with; the local provider and the research
- * workspace when left out.
+ * @param [overrides] - The providers, workspaces or pools to answer with; the local provider, the research workspace
+ * and the qwen3 pool when left out.
  * @returns The answer, parsed through the shared schema.
  */
 export function usage(overrides: Partial<UsageResponse> = {}): UsageResponse {
-  return usageResponseSchema.parse({ providers: [LOCAL_USAGE], workspaces: [RESEARCH_USAGE], ...overrides });
+  return usageResponseSchema.parse({
+    providers: [LOCAL_USAGE],
+    workspaces: [RESEARCH_USAGE],
+    pools: [QWEN_POOL_USAGE],
+    ...overrides,
+  });
 }
 
 /**
@@ -290,12 +351,18 @@ export function poolRow(pool: PoolStatus) {
  */
 export function usageReport(report: UsageResponse) {
   return {
-    providers: report.providers.map(({ provider, models: byModel, ...summary }) => ({
+    providers: report.providers.map(({ providerId: id, provider, models: byModel, ...summary }) => ({
       ...summary,
+      id,
       name: provider,
-      models: byModel.map((model) => ({ ...model, provider })),
+      models: byModel.map((model) => ({ ...model, providerId: id, provider })),
     })),
-    workspaces: report.workspaces.map(({ workspace: slug, ...summary }) => ({ ...summary, name: slug })),
+    workspaces: report.workspaces.map(({ workspaceId: id, workspace: slug, ...summary }) => ({
+      ...summary,
+      id,
+      name: slug,
+    })),
+    pools: report.pools.map(({ poolId: id, pool: name, ...summary }) => ({ ...summary, id, name })),
   };
 }
 

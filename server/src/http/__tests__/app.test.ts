@@ -551,7 +551,8 @@ describe('LLM Router', () => {
       await usage.settle();
       return readUsage(db);
     };
-    const NOTHING = { providers: [], workspaces: [] };
+    const NOTHING = { providers: [], workspaces: [], pools: [] };
+    const ANY_ID = expect.any(String);
 
     beforeEach(async () => {
       await addProvider({ name: 'alpha', baseUrl: alpha.baseUrl, apiKey: 'sk-alpha' });
@@ -573,6 +574,7 @@ describe('LLM Router', () => {
       expect(await getUsage()).toEqual({
         providers: [
           {
+            providerId: ANY_ID,
             provider: 'alpha',
             requests: 3,
             inputTokens: 27,
@@ -584,6 +586,7 @@ describe('LLM Router', () => {
             days: [{ day, requests: 3, inputTokens: 27, outputTokens: 8 }],
           },
           {
+            providerId: ANY_ID,
             provider: 'beta',
             requests: 1,
             inputTokens: 4,
@@ -593,6 +596,7 @@ describe('LLM Router', () => {
           },
         ],
         workspaces: [],
+        pools: [],
       });
     });
 
@@ -605,11 +609,21 @@ describe('LLM Router', () => {
       expect(counts.providers).toMatchObject([{ provider: 'alpha', requests: 2, inputTokens: 22 }]);
       expect(counts.workspaces).toEqual([
         {
+          workspaceId: ANY_ID,
           workspace: 'team',
           requests: 1,
           inputTokens: 11,
           outputTokens: 3,
-          models: [{ provider: 'alpha', upstreamId: 'large', requests: 1, inputTokens: 11, outputTokens: 3 }],
+          models: [
+            {
+              providerId: ANY_ID,
+              provider: 'alpha',
+              upstreamId: 'large',
+              requests: 1,
+              inputTokens: 11,
+              outputTokens: 3,
+            },
+          ],
           days: [{ day, requests: 1, inputTokens: 11, outputTokens: 3 }],
         },
       ]);
@@ -624,6 +638,18 @@ describe('LLM Router', () => {
       const counts = await getUsage();
       expect(counts.workspaces).toEqual([]);
       expect(counts.providers).toMatchObject([{ provider: 'alpha', requests: 1 }]);
+    });
+
+    it('counts a request that names a pool under the pool, and under its target’s provider', async () => {
+      await addPool({ name: 'shared', targets: [{ provider: 'alpha', model: 'large' }] });
+      await chat('shared');
+      await chat('alpha/large');
+
+      const counts = await getUsage();
+      expect(counts.providers).toMatchObject([{ provider: 'alpha', requests: 2 }]);
+      expect(counts.pools).toMatchObject([
+        { poolId: ANY_ID, pool: 'shared', requests: 1, models: [{ provider: 'alpha', upstreamId: 'large' }] },
+      ]);
     });
 
     it('counts a request without tokens when the provider reports none', async () => {

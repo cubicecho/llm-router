@@ -7,7 +7,7 @@ export interface Context {
   db: DB;
   /** Lists each provider's models. */
   catalog: ModelCatalog;
-  /** Counts the requests in flight to each pool target. */
+  /** Counts the requests in flight to each pool target, and keeps how the last request to each went. */
   balancer: PoolBalancer;
   /** When the server started, for its uptime. */
   startedAt: Date;

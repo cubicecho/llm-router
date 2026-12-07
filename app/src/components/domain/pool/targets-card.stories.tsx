@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, POOL_LOAD, pool, poolRow } from '@/storybook/fixtures';
+import { appRoutes, POOL_LOAD, pool, poolRow, targetLoad } from '@/storybook/fixtures';
 import { apiRequest } from '@/storybook/mock-api';
 import { TargetsCard } from './targets-card.tsx';
 
@@ -42,15 +42,44 @@ export const MarksATargetThePoolSkips: Story = {
       poolLoad: {
         targets: [
           ...POOL_LOAD.targets.slice(0, 1),
-          { provider: 'openrouter', model: 'qwen/qwen3-32b', inFlight: 0, available: false },
+          targetLoad('openrouter', 'qwen/qwen3-32b', {
+            available: false,
+            unavailableReason: 'Provider "openrouter" is disabled',
+          }),
         ],
       },
     }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText('Its provider is disabled or gone, so the pool skips it.')).toBeVisible();
+    await expect(await canvas.findByText('Provider "openrouter" is disabled, so the pool skips it.')).toBeVisible();
     await expect(canvas.getByText('disabled')).toBeVisible();
+  },
+};
+
+export const SaysWhyATargetsLastRequestFailed: Story = {
+  parameters: {
+    api: appRoutes({
+      poolLoad: {
+        targets: [
+          ...POOL_LOAD.targets.slice(0, 1),
+          targetLoad('openrouter', 'qwen/qwen3-32b', {
+            lastCheckedAt: '2026-10-09T12:00:00.000Z',
+            lastOk: false,
+            lastFailureAt: '2026-10-09T12:00:00.000Z',
+            lastFailure: 'The provider answered 503',
+          }),
+        ],
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText('0 requests in flight · last request failed: The provider answered 503'),
+    ).toBeVisible();
+    // A failure is reported, but the pool still sends to it.
+    await expect(canvas.queryByText('disabled')).not.toBeInTheDocument();
   },
 };
 

@@ -77,6 +77,29 @@ describe('PoolBalancer in-flight counts', () => {
   });
 });
 
+describe('PoolBalancer outcomes', () => {
+  it('knows nothing of a target no request has been sent to', () => {
+    expect(new PoolBalancer().healthOf('gpu-a-id', 'llama')).toBeUndefined();
+  });
+
+  it('keeps the last check, and the last failure across a later success', () => {
+    let now = new Date('2026-12-01T10:00:00Z');
+    const balancer = new PoolBalancer(Math.random, () => now);
+    balancer.recordOutcome('gpu-a-id', 'llama', { ok: false, error: 'The provider answered 502' });
+    const failedAt = now;
+    now = new Date('2026-12-01T10:05:00Z');
+    balancer.recordOutcome('gpu-a-id', 'llama', { ok: true });
+
+    expect(balancer.healthOf('gpu-a-id', 'llama')).toEqual({
+      lastCheckedAt: now,
+      lastOk: true,
+      lastFailureAt: failedAt,
+      lastFailure: 'The provider answered 502',
+    });
+    expect(balancer.healthOf('gpu-b-id', 'llama')).toBeUndefined();
+  });
+});
+
 describe('PoolBalancer sticky affinity', () => {
   it('sends every request with the same key to the same target, whatever the load', () => {
     const balancer = new PoolBalancer();
