@@ -22,6 +22,8 @@ services:
       # default bridge: it also needs `network_mode: host` on this service (and
       # no `ports`), so leave it off otherwise.
       MDNS_ADVERTISE: ${MDNS_ADVERTISE:-}
+      # true offers providers other hosts announce under Add provider; same network caveat.
+      MDNS_DISCOVER: ${MDNS_DISCOVER:-}
     restart: unless-stopped
     healthcheck:
       # /healthz answers 200 once the server is listening and Postgres answers.

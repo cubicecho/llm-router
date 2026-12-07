@@ -257,6 +257,35 @@ export const routerStatusSchema = z.object({
 /** The router's own status. */
 export type RouterStatus = z.infer<typeof routerStatusSchema>;
 
+/** Whether a provider found on the local network serves models, or agents each run whole on their server. */
+export const lanProviderKindSchema = z.enum(['models', 'agents']);
+/** What a found provider's ids are. */
+export type LanProviderKind = z.infer<typeof lanProviderKindSchema>;
+
+/** A provider another host announces on the local network: a starting point for Add provider, never added by itself. */
+export const lanProviderSchema = z.object({
+  /** Its mDNS instance name, such as `LLM Router on nas`. */
+  name: z.string(),
+  /** The announcing host's mDNS name, such as `nas.local`. */
+  host: z.string(),
+  baseUrl: z.string(),
+  kind: lanProviderKindSchema,
+  /** Names of the headers it needs, never their values. */
+  requiredHeaders: z.array(z.string()),
+  /** How many models it lists, or null when it wants a key first. */
+  modelCount: z.number().nullable(),
+});
+/** A provider found on the local network. */
+export type LanProvider = z.infer<typeof lanProviderSchema>;
+
+/** What the router has found on the local network, and whether it looks (`MDNS_DISCOVER`). */
+export const lanDiscoverySchema = z.object({
+  enabled: z.boolean(),
+  providers: z.array(lanProviderSchema),
+});
+/** What the router has found on the local network. */
+export type LanDiscovery = z.infer<typeof lanDiscoverySchema>;
+
 /** The error envelope of a refusal outside /v1, such as /graphql's door refusing a missing token. */
 export const apiErrorSchema = z.object({
   error: z.string(),

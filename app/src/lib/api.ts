@@ -6,6 +6,9 @@ import {
   type CreateWorkspaceRequest,
   ErrorCode,
   HttpStatus,
+  type LanDiscovery,
+  type LanProviderKind as LanProviderKindValue,
+  lanDiscoverySchema,
   type ModelsResponse,
   modelsResponseSchema,
   PoolAffinity as PoolAffinityValue,
@@ -29,6 +32,7 @@ import {
 import { type DocumentNode, print } from 'graphql';
 import { graphql } from '@/__generated__/gql';
 import {
+  LanProviderKind,
   type MemberInput,
   type PoolFieldsFragment,
   type PoolRowFieldsFragment,
@@ -498,6 +502,41 @@ const RouterStatusQueryDocument = graphql(`
  */
 export async function getStatus(): Promise<RouterStatus> {
   return (await request(RouterStatusQueryDocument, {})).routerStatus;
+}
+
+const LanDiscoveryQueryDocument = graphql(`
+  query LanDiscovery {
+    lanDiscovery {
+      enabled
+      providers {
+        name
+        host
+        baseUrl
+        kind
+        requiredHeaders
+        modelCount
+      }
+    }
+  }
+`);
+
+/** A found provider's kind as the shared shapes spell it, by its GraphQL name. */
+const LAN_KIND_FROM_GRAPHQL = {
+  [LanProviderKind.Models]: 'models',
+  [LanProviderKind.Agents]: 'agents',
+} as const satisfies Record<LanProviderKind, LanProviderKindValue>;
+
+/**
+ * Reads the providers other hosts announce on the local network, to offer under Add provider.
+ *
+ * @returns Whether the router looks (`MDNS_DISCOVER`), and what it has found.
+ */
+export async function getLanDiscovery(): Promise<LanDiscovery> {
+  const { lanDiscovery } = await request(LanDiscoveryQueryDocument, {});
+  return lanDiscoverySchema.parse({
+    enabled: lanDiscovery.enabled,
+    providers: lanDiscovery.providers.map((found) => ({ ...found, kind: LAN_KIND_FROM_GRAPHQL[found.kind] })),
+  });
 }
 
 const ProvidersQueryDocument = graphql(`

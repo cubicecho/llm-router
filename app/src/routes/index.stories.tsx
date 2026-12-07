@@ -1,7 +1,7 @@
 import { ErrorCode, HttpStatus } from '@llm-router/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { appRoutes, HOSTED_MODELS, localProvider, models, providerId } from '@/storybook/fixtures';
+import { appRoutes, HOSTED_MODELS, lanDiscovery, localProvider, models, providerId } from '@/storybook/fixtures';
 import { apiError, apiRequest, pending } from '@/storybook/mock-api';
 
 const PROVIDERS_ROUTE = 'Providers';
@@ -102,6 +102,23 @@ export const OpensTheAddDialog: Story = {
     await canvas.findByRole('link', { name: /Ollama/ });
     await userEvent.click(canvas.getByRole('button', { name: 'Add provider' }));
     await expect(await body.findByRole('dialog', { name: 'Add provider' })).toBeVisible();
+  },
+};
+
+export const OffersWhatTheNetworkAnnouncesUnderAddProvider: Story = {
+  parameters: { api: appRoutes({ lanDiscovery: lanDiscovery() }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await canvas.findByRole('link', { name: /Ollama/ });
+    // Only offered under Add provider: the page itself lists what was added.
+    await expect(canvas.queryByText('llama.cpp on gpu-box')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Add provider' }));
+    const dialog = within(await body.findByRole('dialog', { name: 'Add provider' }));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Use llama.cpp on gpu-box' }));
+    await expect(dialog.getByRole('textbox', { name: /^Name/ })).toHaveValue('llama.cpp-on-gpu-box');
+    await expect(dialog.getByRole('textbox', { name: /^Base URL/ })).toHaveValue('http://192.168.1.30:8080/v1');
+    await expect(dialog.getByRole('textbox', { name: 'Extra headers (Name: value per line)' })).toHaveValue('');
   },
 };
 
