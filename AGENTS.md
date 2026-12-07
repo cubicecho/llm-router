@@ -27,6 +27,7 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | `graphql/` | `/graphql`: the schema generated from the tables, the router's own fields (`router-fields.ts`), write checks and error mapping |
 | `gateway/` | the `/v1` endpoints: model naming, scopes, model listing, the proxy, the pool balancer |
 | `usage/` | request and token counts: reading them out of responses, writing a row per request, summing them up |
+| `discovery/` | announcing `/v1` on the LAN over mDNS (`_llm._tcp`, kind `models`) while `MDNS_ADVERTISE` is on |
 
 ## Commands
 
@@ -107,6 +108,10 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
   set, which moves the workspace's URL.
 - **The gateway reads Postgres on every request** (`gateway/endpoint-scope.ts`),
   so nothing has to be told that the config changed.
+- **The mDNS announcement is behind `MDNS_ADVERTISE`, off by default** (`discovery/advertiser.ts`, through
+  `@cubicecho/provider-discovery`). It names no header while there is no auth; when #21 brings keys, add
+  `Authorization` to `requiredHeaders` there. It is skipped when `HOST` is loopback, and closed first on shutdown.
+  Tests inject `start`; nothing in them multicasts.
 - **`config/import.ts` runs at boot** and does nothing unless the database is
   empty. It never logs a token or a key.
 - **Usage is counted in the proxy, from the provider's own numbers.** The

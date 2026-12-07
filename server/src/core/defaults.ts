@@ -74,3 +74,12 @@ export const USAGE_DEFAULTS: Readonly<UsageSettings> = Object.freeze({
   maxResponseBytes: 8_388_608,
   detailDays: 90,
 });
+
+/** Settings for being found on the local network. */
+export interface DiscoverySettings {
+  /** Whether the router announces its `/v1` over mDNS as an `_llm._tcp` models provider. `MDNS_ADVERTISE` overrides it. */
+  advertise: boolean;
+}
+
+/** Off: mDNS needs the host's network, and a router nobody looks for has no reason to multicast. */
+export const DISCOVERY_DEFAULTS: Readonly<DiscoverySettings> = Object.freeze({ advertise: false });

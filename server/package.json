@@ -11,9 +11,11 @@
     "codegen": "node src/graphql/write-schema.ts"
   },
   "dependencies": {
+    "@cubicecho/provider-discovery": "^0.1.0",
     "@cubicecho/server-kit": "^0.20.0",
     "@llm-router/shared": "*",
     "@vantreeseba/drizzle-graphql": "^19.1.1",
+    "bonjour-service": "^1.4.4",
     "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.0.0",
     "graphql": "16.13.2",
