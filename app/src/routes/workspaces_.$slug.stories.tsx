@@ -1,21 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import {
-  appRoutes,
-  models,
-  poolId,
-  providerId,
-  WORKSPACE_MODELS,
-  workspace,
-  workspaceId,
-  workspaceRow,
-} from '@/storybook/fixtures';
+import { appRoutes, models, WORKSPACE_MODELS, workspace, workspaceId, workspaceRow } from '@/storybook/fixtures';
 import { apiRequest, pending } from '@/storybook/mock-api';
 
 const WORKSPACE_ROUTE = 'Workspace';
 const UPDATE_ROUTE = 'UpdateWorkspace';
-const SET_MEMBERS_ROUTE = 'SetWorkspaceMembers';
-const SET_POOLS_ROUTE = 'SetWorkspacePools';
 const DELETE_ROUTE = 'DeleteWorkspace';
 const RENAMED = workspace({ name: 'Research Lab', slug: 'research-lab', path: '/w/research-lab/v1' });
 
@@ -91,14 +80,14 @@ export const WithNoMembers: Story = {
 
 export const SwitchesTheWorkspaceOff: Story = {
   parameters: {
-    api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ updateWorkspace: workspaceRow(workspace({ enabled: false })) }) },
+    api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(workspace({ enabled: false })) }) },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Enabled' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { slug: 'research', set: { enabled: false } }),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { slug: 'research', values: { enabled: false } }),
     );
     await waitFor(() => expect(body.getByText('Disabled Research')).toBeVisible());
   },
@@ -106,17 +95,18 @@ export const SwitchesTheWorkspaceOff: Story = {
 
 export const SwitchesAMemberOff: Story = {
   parameters: {
-    api: { ...appRoutes(), [SET_MEMBERS_ROUTE]: () => ({ setWorkspaceMembers: workspaceRow(workspace()) }) },
+    api: { ...appRoutes(), [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(workspace()) }) },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve Ollama' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
-        workspaceId: workspaceId('research'),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        values: {},
         members: [
-          { providerId: providerId('ollama'), enabled: false, models: null },
-          { providerId: providerId('openrouter'), enabled: true, models: ['anthropic/claude-opus-5-5'] },
+          { provider: 'ollama', enabled: false, models: null },
+          { provider: 'openrouter', enabled: true, models: ['anthropic/claude-opus-5-5'] },
         ],
       }),
     );
@@ -127,19 +117,16 @@ export const ServesAPool: Story = {
   parameters: {
     api: {
       ...appRoutes(),
-      [SET_POOLS_ROUTE]: () => ({ setWorkspacePools: workspaceRow(workspace({ pools: ['qwen3'] })) }),
+      [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(workspace({ pools: ['qwen3'] })) }),
     },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('switch', { name: 'Serve qwen3' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_POOLS_ROUTE, {
-        workspaceId: workspaceId('research'),
-        poolIds: [poolId('qwen3')],
-      }),
+      // The members are left out, so the server keeps them.
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, { slug: 'research', values: {}, pools: ['qwen3'] }),
     );
-    await expect(apiRequest).not.toHaveBeenCalledWith(SET_MEMBERS_ROUTE, expect.anything());
   },
 };
 
@@ -150,7 +137,7 @@ export const FollowsANewSlugToTheNewUrl: Story = {
         workspaces: [workspace(), RENAMED],
         workspaceModels: { research: WORKSPACE_MODELS, 'research-lab': models('ollama', ['qwen3:32b']) },
       }),
-      [UPDATE_ROUTE]: () => ({ updateWorkspace: workspaceRow(RENAMED) }),
+      [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(RENAMED) }),
     },
   },
   play: async ({ canvasElement }) => {
@@ -164,7 +151,7 @@ export const FollowsANewSlugToTheNewUrl: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
         slug: 'research',
-        set: {
+        values: {
           name: 'Research Lab',
           slug: 'research-lab',
           description: 'Models for the research agents.',

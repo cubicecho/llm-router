@@ -7,21 +7,19 @@ import {
   LOCAL_MODELS,
   localProvider,
   models,
-  providerId,
   workspace,
-  workspaceId,
   workspaceRow,
 } from '@/storybook/fixtures';
 import { apiError, apiRequest } from '@/storybook/mock-api';
 import { MemberModelsDialog } from './member-models-dialog.tsx';
 
-const SET_MEMBERS_ROUTE = 'SetWorkspaceMembers';
+const UPDATE_ROUTE = 'UpdateWorkspace';
 const OPUS = 'anthropic/claude-opus-5-5';
 const GPT = 'openai/gpt-5';
 
 const routes = {
   ...appRoutes(),
-  [SET_MEMBERS_ROUTE]: () => ({ setWorkspaceMembers: workspaceRow(workspace()) }),
+  [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(workspace()) }),
 };
 
 /**
@@ -62,11 +60,12 @@ export const AddsAModelToTheChoice: Story = {
 
     // The whole member map is sent, so the other member is carried along unchanged.
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
-        workspaceId: workspaceId('research'),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        values: {},
         members: [
-          { providerId: providerId('ollama'), enabled: true, models: null },
-          { providerId: providerId('openrouter'), enabled: true, models: [OPUS, GPT] },
+          { provider: 'ollama', enabled: true, models: null },
+          { provider: 'openrouter', enabled: true, models: [OPUS, GPT] },
         ],
       }),
     );
@@ -85,11 +84,12 @@ export const AnEmptyChoiceServesEveryModel: Story = {
     await expect(dialog.getByRole('combobox', { name: /Models/ })).toHaveTextContent('Every model');
     await userEvent.click(dialog.getByRole('button', { name: 'Save models' }));
     await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith(SET_MEMBERS_ROUTE, {
-        workspaceId: workspaceId('research'),
+      expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
+        slug: 'research',
+        values: {},
         members: [
-          { providerId: providerId('ollama'), enabled: true, models: null },
-          { providerId: providerId('openrouter'), enabled: true, models: null },
+          { provider: 'ollama', enabled: true, models: null },
+          { provider: 'openrouter', enabled: true, models: null },
         ],
       }),
     );
@@ -139,7 +139,7 @@ export const ShowsWhyTheServerRefused: Story = {
   parameters: {
     api: {
       ...routes,
-      [SET_MEMBERS_ROUTE]: apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Workspace "research" not found'),
+      [UPDATE_ROUTE]: apiError(HttpStatus.NotFound, ErrorCode.NotFound, 'Workspace "research" not found'),
     },
   },
   play: async ({ args, canvasElement }) => {

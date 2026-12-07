@@ -14,7 +14,7 @@ import { z } from 'zod';
 type Row = Record<string, unknown>;
 
 /** The rules each table's written columns are held to. A column a write leaves out is not checked. */
-const RULES = {
+export const WRITE_RULES = {
   providers: z.object({
     name: providerNameSchema,
     baseUrl: httpUrlSchema,
@@ -63,5 +63,5 @@ function checkedAgainst(rules: z.ZodObject): (payload: WriteHookPayload) => void
 
 /** The checks every generated write of a table runs first. */
 export const writeHooks: OnWriteConfig = Object.fromEntries(
-  Object.entries(RULES).map(([table, rules]) => [table, { before: checkedAgainst(rules) }]),
+  Object.entries(WRITE_RULES).map(([table, rules]) => [table, { before: checkedAgainst(rules) }]),
 );

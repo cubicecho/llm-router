@@ -29,24 +29,24 @@ import {
 import { type DocumentNode, print } from 'graphql';
 import { graphql } from '@/__generated__/gql';
 import {
-  type MemberInput,
   type PoolFieldsFragment,
   type PoolRowFieldsFragment,
   PoolsAffinityEnum,
   PoolsStrategyEnum,
   type ProviderFieldsFragment,
-  type TargetInput,
-  type UpdatePoolInput,
-  type UpdateProviderInput,
-  type UpdateWorkspaceInput,
+  type SaveMemberInput,
+  type SavePoolInput,
+  type SaveProviderInput,
+  type SaveTargetInput,
+  type SaveWorkspaceInput,
   type WorkspaceFieldsFragment,
   type WorkspaceRowFieldsFragment,
 } from '@/__generated__/graphql';
 import { PAGE_DEFAULTS } from './defaults.ts';
 
 // The UI's one client: every read and write goes through /graphql with a typed document, and reaches the components
-// in the shapes of `@llm-router/shared`. Routes name providers and pools by name and workspaces by slug; the ids the
-// mutations take are looked up by those.
+// in the shapes of `@llm-router/shared`. Routes name providers and pools by name and workspaces by slug, and so does
+// every operation here. A save of a provider, workspace or pool is one `save…` mutation, which the server commits whole.
 
 /** The content type of every body the app sends and the router answers with. */
 export const JSON_CONTENT_TYPE = 'application/json';
@@ -225,16 +225,6 @@ function withoutNulls(row: object): Record<string, unknown> {
  */
 function textOrNull(text: string | null | undefined): string | null | undefined {
   return text === undefined ? undefined : text || null;
-}
-
-/**
- * Tells whether a change sets any column. A field left undefined is left out of the JSON, so the server keeps it.
- *
- * @param change - The columns to set.
- * @returns true when at least one is defined.
- */
-function setsAnything(change: object): boolean {
-  return Object.values(change).some((value) => value !== undefined);
 }
 
 /** A pool's strategy as GraphQL names it, by the shared value. */
@@ -432,56 +422,6 @@ function found<T>(row: T | null | undefined, what: string, name: string): T {
   return row;
 }
 
-const RowIdsQueryDocument = graphql(`
-  query RowIds($limit: Int) {
-    providers(limit: $limit) {
-      id
-      name
-    }
-    workspaces(limit: $limit) {
-      id
-      slug
-    }
-    pools(limit: $limit) {
-      id
-      name
-    }
-  }
-`);
-
-/** Every row's id, by the name or slug a route names it by. */
-interface RowIds {
-  providers: ReadonlyMap<string, string>;
-  workspaces: ReadonlyMap<string, string>;
-  pools: ReadonlyMap<string, string>;
-}
-
-/**
- * Reads the id of every provider, workspace and pool.
- *
- * @returns The ids, by provider name, workspace slug and pool name.
- */
-async function rowIds(): Promise<RowIds> {
-  const { providers, workspaces, pools } = await request(RowIdsQueryDocument, { limit: PAGE_DEFAULTS.rows });
-  return {
-    providers: new Map(providers.map((row) => [row.name, row.id])),
-    workspaces: new Map(workspaces.map((row) => [row.slug, row.id])),
-    pools: new Map(pools.map((row) => [row.name, row.id])),
-  };
-}
-
-/**
- * Finds the id of a row a route or a list names.
- *
- * @param ids - The ids by name.
- * @param name - The name or slug.
- * @param what - What the row is, for the message: "Provider", "Workspace", "Pool".
- * @returns The id. Throws a NOT_FOUND `ApiRequestError` when no row has that name.
- */
-function idOf(ids: ReadonlyMap<string, string>, name: string, what: string): string {
-  return found(ids.get(name), what, name);
-}
-
 const RouterStatusQueryDocument = graphql(`
   query RouterStatus {
     routerStatus {
@@ -549,47 +489,34 @@ export async function getProvider(name: string): Promise<ProviderStatus> {
 }
 
 const CreateProviderMutationDocument = graphql(`
-  mutation CreateProvider($values: CreateProviderInput!) {
-    createProvider(values: $values) {
-      ...ProviderFields
-    }
-  }
-`);
-
-const SetProviderApiKeyMutationDocument = graphql(`
-  mutation SetProviderApiKey($id: UUID!, $apiKey: String) {
-    setProviderApiKey(id: $id, apiKey: $apiKey) {
+  mutation CreateProvider($values: SaveProviderInput!, $apiKey: String) {
+    saveProvider(values: $values, apiKey: $apiKey) {
       ...ProviderFields
     }
   }
 `);
 
 /**
- * Adds a provider, then stores its key when it has one.
+ * Adds a provider with its key, in one request that saves both or neither.
  *
  * @param body - The provider to add.
  * @returns The provider as saved.
  */
 export async function createProvider({ apiKey, ...values }: CreateProviderRequest): Promise<ProviderStatus> {
-  const { createProvider: created } = await request(CreateProviderMutationDocument, { values });
-  const hasKey = apiKey !== undefined && apiKey !== '';
-  if (hasKey === false) {
-    return providerStatusOf(created);
-  }
-  const { setProviderApiKey } = await request(SetProviderApiKeyMutationDocument, { id: created.id, apiKey });
-  return providerStatusOf(setProviderApiKey);
+  const { saveProvider } = await request(CreateProviderMutationDocument, { values, apiKey: apiKey || undefined });
+  return providerStatusOf(saveProvider);
 }
 
 const UpdateProviderMutationDocument = graphql(`
-  mutation UpdateProvider($name: String!, $set: UpdateProviderInput!) {
-    updateProvider(where: { name: { eq: $name } }, set: $set) {
+  mutation UpdateProvider($name: String!, $values: SaveProviderInput!, $apiKey: String) {
+    saveProvider(name: $name, values: $values, apiKey: $apiKey) {
       ...ProviderFields
     }
   }
 `);
 
 /**
- * Changes a provider, then its key when the change names one.
+ * Changes a provider and its key, in one request that saves both or neither.
  *
  * @param name - The provider's name.
  * @param body - Only the fields to change; an empty text clears it, and a key left out is kept.
@@ -599,19 +526,12 @@ export async function updateProvider(
   name: string,
   { apiKey, displayName, description, ...rest }: UpdateProviderRequest,
 ): Promise<ProviderStatus> {
-  const set: UpdateProviderInput = {
+  const values: SaveProviderInput = {
     ...rest,
     displayName: textOrNull(displayName),
     description: textOrNull(description),
   };
-  const updated = setsAnything(set)
-    ? found((await request(UpdateProviderMutationDocument, { name, set })).updateProvider, 'Provider', name)
-    : await providerRow(name);
-  if (apiKey === undefined) {
-    return providerStatusOf(updated);
-  }
-  const { setProviderApiKey } = await request(SetProviderApiKeyMutationDocument, { id: updated.id, apiKey });
-  return providerStatusOf(setProviderApiKey);
+  return providerStatusOf((await request(UpdateProviderMutationDocument, { name, values, apiKey })).saveProvider);
 }
 
 const DeleteProviderMutationDocument = graphql(`
@@ -632,8 +552,8 @@ export async function deleteProvider(name: string): Promise<void> {
 }
 
 const ProviderModelsQueryDocument = graphql(`
-  query ProviderModels($id: UUID!, $refresh: Boolean) {
-    providerModels(id: $id, refresh: $refresh) {
+  query ProviderModels($name: String!, $refresh: Boolean) {
+    providerModels(name: $name, refresh: $refresh) {
       ...ModelListingFields
     }
   }
@@ -647,8 +567,7 @@ const ProviderModelsQueryDocument = graphql(`
  * @returns The models, or the provider under `skipped` when it could not be listed.
  */
 export async function getProviderModels(name: string, options: { refresh?: boolean } = {}): Promise<ModelsResponse> {
-  const id = idOf((await rowIds()).providers, name, 'Provider');
-  const { providerModels } = await request(ProviderModelsQueryDocument, { id, refresh: options.refresh === true });
+  const { providerModels } = await request(ProviderModelsQueryDocument, { name, refresh: options.refresh === true });
   return modelsResponseSchema.parse(providerModels);
 }
 
@@ -720,65 +639,32 @@ export async function getWorkspace(slug: string): Promise<WorkspaceStatus> {
   return workspaceStatusOf(await workspaceRow(slug));
 }
 
-const CreateWorkspaceMutationDocument = graphql(`
-  mutation CreateWorkspace($values: CreateWorkspaceInput!) {
-    createWorkspace(values: $values) {
-      ...WorkspaceFields
-    }
-  }
-`);
-
-const SetWorkspaceMembersMutationDocument = graphql(`
-  mutation SetWorkspaceMembers($workspaceId: UUID!, $members: [MemberInput!]!) {
-    setWorkspaceMembers(workspaceId: $workspaceId, members: $members) {
-      ...WorkspaceFields
-    }
-  }
-`);
-
-const SetWorkspacePoolsMutationDocument = graphql(`
-  mutation SetWorkspacePools($workspaceId: UUID!, $poolIds: [UUID!]!) {
-    setWorkspacePools(workspaceId: $workspaceId, poolIds: $poolIds) {
-      ...WorkspaceFields
-    }
-  }
-`);
-
 /**
- * Replaces a workspace's members and pools, each only when the change names it.
+ * Turns the members the UI keys by provider name into the list a save takes.
  *
- * @param workspace - The workspace as it stands, which is answered when the change names neither.
- * @param links - The members keyed by provider name and the pool names; either left out is kept.
- * @returns The workspace after the change.
+ * @param members - The members, by provider name; left out, they are kept.
+ * @returns The members, or undefined when left out.
  */
-async function saveWorkspaceLinks(
-  workspace: WorkspaceFieldsFragment,
-  { members, pools }: Pick<UpdateWorkspaceRequest, 'members' | 'pools'>,
-): Promise<WorkspaceFieldsFragment> {
-  const hasNoLinks = members === undefined && pools === undefined;
-  if (hasNoLinks) {
-    return workspace;
-  }
-  const ids = await rowIds();
-  let saved = workspace;
-  if (members !== undefined) {
-    const inputs: MemberInput[] = Object.entries(members).map(([name, member]) => ({
-      providerId: idOf(ids.providers, name, 'Provider'),
-      enabled: member.enabled,
-      models: member.models ?? null,
-    }));
-    const answer = await request(SetWorkspaceMembersMutationDocument, { workspaceId: saved.id, members: inputs });
-    saved = answer.setWorkspaceMembers;
-  }
-  if (pools !== undefined) {
-    const poolIds = pools.map((name) => idOf(ids.pools, name, 'Pool'));
-    saved = (await request(SetWorkspacePoolsMutationDocument, { workspaceId: saved.id, poolIds })).setWorkspacePools;
-  }
-  return saved;
+function memberInputsOf(members: CreateWorkspaceRequest['members']): SaveMemberInput[] | undefined {
+  return members === undefined
+    ? undefined
+    : Object.entries(members).map(([provider, member]) => ({
+        provider,
+        enabled: member.enabled,
+        models: member.models ?? null,
+      }));
 }
 
+const CreateWorkspaceMutationDocument = graphql(`
+  mutation CreateWorkspace($values: SaveWorkspaceInput!, $members: [SaveMemberInput!], $pools: [String!]) {
+    saveWorkspace(values: $values, members: $members, pools: $pools) {
+      ...WorkspaceFields
+    }
+  }
+`);
+
 /**
- * Creates a workspace, then sets its members and pools when it is given any.
+ * Creates a workspace with its members and pools, in one request that saves all of them or none.
  *
  * @param body - The workspace to create; its slug is derived from its name when left out.
  * @returns The workspace as saved.
@@ -791,34 +677,38 @@ export async function createWorkspace({
   ...rest
 }: CreateWorkspaceRequest): Promise<WorkspaceStatus> {
   const values = { ...rest, slug: slug ?? slugify(rest.name), description: textOrNull(description) };
-  const { createWorkspace: created } = await request(CreateWorkspaceMutationDocument, { values });
-  return workspaceStatusOf(await saveWorkspaceLinks(created, { members, pools }));
+  const variables = { values, members: memberInputsOf(members), pools };
+  return workspaceStatusOf((await request(CreateWorkspaceMutationDocument, variables)).saveWorkspace);
 }
 
 const UpdateWorkspaceMutationDocument = graphql(`
-  mutation UpdateWorkspace($slug: String!, $set: UpdateWorkspaceInput!) {
-    updateWorkspace(where: { slug: { eq: $slug } }, set: $set) {
+  mutation UpdateWorkspace(
+    $slug: String!
+    $values: SaveWorkspaceInput!
+    $members: [SaveMemberInput!]
+    $pools: [String!]
+  ) {
+    saveWorkspace(slug: $slug, values: $values, members: $members, pools: $pools) {
       ...WorkspaceFields
     }
   }
 `);
 
 /**
- * Changes a workspace.
+ * Changes a workspace with its members and pools, in one request that saves all of them or none.
  *
  * @param slug - The workspace's slug.
- * @param body - Only the fields to change; an empty description clears it, and a `newSlug` moves its endpoint.
+ * @param body - Only the fields to change; an empty description clears it, a `newSlug` moves its endpoint, and
+ * members or pools left out are kept.
  * @returns The workspace after the change.
  */
 export async function updateWorkspace(
   slug: string,
   { members, pools, newSlug, description, ...rest }: UpdateWorkspaceRequest,
 ): Promise<WorkspaceStatus> {
-  const set: UpdateWorkspaceInput = { ...rest, slug: newSlug, description: textOrNull(description) };
-  const updated = setsAnything(set)
-    ? found((await request(UpdateWorkspaceMutationDocument, { slug, set })).updateWorkspace, 'Workspace', slug)
-    : await workspaceRow(slug);
-  return workspaceStatusOf(await saveWorkspaceLinks(updated, { members, pools }));
+  const values: SaveWorkspaceInput = { ...rest, slug: newSlug, description: textOrNull(description) };
+  const variables = { slug, values, members: memberInputsOf(members), pools };
+  return workspaceStatusOf((await request(UpdateWorkspaceMutationDocument, variables)).saveWorkspace);
 }
 
 const DeleteWorkspaceMutationDocument = graphql(`
@@ -839,8 +729,8 @@ export async function deleteWorkspace(slug: string): Promise<void> {
 }
 
 const WorkspaceModelsQueryDocument = graphql(`
-  query WorkspaceModels($id: UUID!) {
-    workspaceModels(id: $id) {
+  query WorkspaceModels($slug: String!) {
+    workspaceModels(slug: $slug) {
       ...ModelListingFields
     }
   }
@@ -853,8 +743,7 @@ const WorkspaceModelsQueryDocument = graphql(`
  * @returns The models of its enabled members, and the members that could not be listed.
  */
 export async function getWorkspaceModels(slug: string): Promise<ModelsResponse> {
-  const id = idOf((await rowIds()).workspaces, slug, 'Workspace');
-  return modelsResponseSchema.parse((await request(WorkspaceModelsQueryDocument, { id })).workspaceModels);
+  return modelsResponseSchema.parse((await request(WorkspaceModelsQueryDocument, { slug })).workspaceModels);
 }
 
 // As with the workspaces, a list reads the targets beside the pools, which keeps the query within the server's cost.
@@ -913,46 +802,26 @@ export async function getPool(name: string): Promise<PoolStatus> {
   return poolStatusOf(await poolRow(name));
 }
 
-const CreatePoolMutationDocument = graphql(`
-  mutation CreatePool($values: CreatePoolInput!) {
-    createPool(values: $values) {
-      ...PoolFields
-    }
-  }
-`);
-
-const SetPoolTargetsMutationDocument = graphql(`
-  mutation SetPoolTargets($poolId: UUID!, $targets: [TargetInput!]!) {
-    setPoolTargets(poolId: $poolId, targets: $targets) {
-      ...PoolFields
-    }
-  }
-`);
-
 /**
- * Replaces a pool's targets when the change names them.
+ * Turns a pool's targets into the list a save takes.
  *
- * @param pool - The pool as it stands, which is answered when the change leaves the targets out.
  * @param targets - The targets in order, by provider name; left out, they are kept.
- * @returns The pool after the change.
+ * @returns The targets, or undefined when left out.
  */
-async function savePoolTargets(
-  pool: PoolFieldsFragment,
-  targets: UpdatePoolRequest['targets'],
-): Promise<PoolFieldsFragment> {
-  if (targets === undefined) {
-    return pool;
-  }
-  const { providers } = await rowIds();
-  const inputs: TargetInput[] = targets.map((target) => ({
-    providerId: idOf(providers, target.provider, 'Provider'),
-    model: target.model,
-  }));
-  return (await request(SetPoolTargetsMutationDocument, { poolId: pool.id, targets: inputs })).setPoolTargets;
+function targetInputsOf(targets: UpdatePoolRequest['targets']): SaveTargetInput[] | undefined {
+  return targets?.map(({ provider, model }) => ({ provider, model }));
 }
 
+const CreatePoolMutationDocument = graphql(`
+  mutation CreatePool($values: SavePoolInput!, $targets: [SaveTargetInput!]) {
+    savePool(values: $values, targets: $targets) {
+      ...PoolFields
+    }
+  }
+`);
+
 /**
- * Creates a pool, then sets its targets when it is given any.
+ * Creates a pool with its targets, in one request that saves both or neither.
  *
  * @param body - The pool to create.
  * @returns The pool as saved.
@@ -971,39 +840,38 @@ export async function createPool({
     displayName: textOrNull(displayName),
     description: textOrNull(description),
   };
-  const { createPool: created } = await request(CreatePoolMutationDocument, { values });
-  return poolStatusOf(await savePoolTargets(created, targets));
+  const { savePool } = await request(CreatePoolMutationDocument, { values, targets: targetInputsOf(targets) });
+  return poolStatusOf(savePool);
 }
 
 const UpdatePoolMutationDocument = graphql(`
-  mutation UpdatePool($name: String!, $set: UpdatePoolInput!) {
-    updatePool(where: { name: { eq: $name } }, set: $set) {
+  mutation UpdatePool($name: String!, $values: SavePoolInput!, $targets: [SaveTargetInput!]) {
+    savePool(name: $name, values: $values, targets: $targets) {
       ...PoolFields
     }
   }
 `);
 
 /**
- * Changes a pool.
+ * Changes a pool with its targets, in one request that saves both or neither.
  *
  * @param name - The pool's name.
- * @param body - Only the fields to change; an empty text clears it, and a null `maxLoadFactor` turns bounded load off.
+ * @param body - Only the fields to change; an empty text clears it, a null `maxLoadFactor` turns bounded load off,
+ * and targets left out are kept.
  * @returns The pool after the change.
  */
 export async function updatePool(
   name: string,
   { targets, strategy, affinity, displayName, description, ...rest }: UpdatePoolRequest,
 ): Promise<PoolStatus> {
-  const set: UpdatePoolInput = {
+  const values: SavePoolInput = {
     ...rest,
     ...poolEnumsOf({ strategy, affinity }),
     displayName: textOrNull(displayName),
     description: textOrNull(description),
   };
-  const updated = setsAnything(set)
-    ? found((await request(UpdatePoolMutationDocument, { name, set })).updatePool, 'Pool', name)
-    : await poolRow(name);
-  return poolStatusOf(await savePoolTargets(updated, targets));
+  const { savePool } = await request(UpdatePoolMutationDocument, { name, values, targets: targetInputsOf(targets) });
+  return poolStatusOf(savePool);
 }
 
 const DeletePoolMutationDocument = graphql(`
@@ -1024,8 +892,8 @@ export async function deletePool(name: string): Promise<void> {
 }
 
 const PoolLoadQueryDocument = graphql(`
-  query PoolLoad($id: UUID!) {
-    poolLoad(id: $id) {
+  query PoolLoad($name: String!) {
+    poolLoad(name: $name) {
       provider
       model
       inFlight
@@ -1046,8 +914,7 @@ const PoolLoadQueryDocument = graphql(`
  * @returns Each target with its requests in flight, whether the pool skips it and why, and how its last request went.
  */
 export async function getPoolLoad(name: string): Promise<PoolLoad> {
-  const id = idOf((await rowIds()).pools, name, 'Pool');
-  return poolLoadSchema.parse({ targets: (await request(PoolLoadQueryDocument, { id })).poolLoad });
+  return poolLoadSchema.parse({ targets: (await request(PoolLoadQueryDocument, { name })).poolLoad });
 }
 
 const UsageReportQueryDocument = graphql(`

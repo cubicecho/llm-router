@@ -11,8 +11,8 @@ const BACKEND = workspace({ name: 'Backend', slug: 'backend', path: '/w/backend/
 
 const routes = {
   // A function, so the answer replaces the meta's and is not merged into it.
-  [CREATE_ROUTE]: () => ({ createWorkspace: workspaceRow(BACKEND) }),
-  [UPDATE_ROUTE]: () => ({ updateWorkspace: workspaceRow(workspace()) }),
+  [CREATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(BACKEND) }),
+  [UPDATE_ROUTE]: () => ({ saveWorkspace: workspaceRow(workspace()) }),
 };
 
 const meta = {
@@ -81,7 +81,7 @@ export const EditsAnExistingWorkspace: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
         slug: 'research',
-        set: { name: 'Research', description: 'Models for the research agents.', enabled: false },
+        values: { name: 'Research', description: 'Models for the research agents.', enabled: false },
       }),
     );
     await waitFor(() => expect(body.getByText('Saved workspace Research')).toBeVisible());
@@ -100,7 +100,7 @@ export const ClearsTheDescription: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(
         UPDATE_ROUTE,
-        expect.objectContaining({ set: expect.objectContaining({ description: null }) }),
+        expect.objectContaining({ values: expect.objectContaining({ description: null }) }),
       ),
     );
   },
@@ -146,7 +146,7 @@ export const KeepsTheUrlWhenRenamed: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
         slug: 'research',
-        set: expect.not.objectContaining({ slug: expect.anything() }),
+        values: expect.not.objectContaining({ slug: expect.anything() }),
       }),
     );
   },
@@ -165,7 +165,7 @@ export const WarnsThatChangingTheSlugMovesTheUrl: Story = {
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(UPDATE_ROUTE, {
         slug: 'research',
-        set: expect.objectContaining({ slug: 'research-lab' }),
+        values: expect.objectContaining({ slug: 'research-lab' }),
       }),
     );
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
