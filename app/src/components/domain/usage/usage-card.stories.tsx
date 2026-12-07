@@ -79,6 +79,18 @@ export const OfAWorkspace: Story = {
   },
 };
 
+export const OfAPool: Story = {
+  args: { scope: { kind: 'pool', id: 'qwen3' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/^Requests that named this pool/)).toBeVisible();
+    const models = within(await canvas.findByRole('list', { name: 'Usage by model' })).getAllByRole('listitem');
+    await expect(models[0]).toHaveTextContent('All models8 requests · 80K in · 12K out');
+    // A pool's models are its targets, by the id a client asks for.
+    await expect(models[1]).toHaveTextContent('ollama/qwen3:32b8 requests · 80K in · 12K out');
+  },
+};
+
 export const ShowsTheRecentDaysUntilAskedForAll: Story = {
   parameters: { api: { [USAGE_ROUTE]: () => ({ usageReport: usageReport(aMonthOfUsage()) }) } },
   play: async ({ canvasElement }) => {

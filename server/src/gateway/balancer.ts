@@ -19,6 +19,21 @@ export interface PoolLease extends PoolCandidate {
   release: () => void;
 }
 
+/** How a request sent to a target went: answered, or failed with why. */
+export type TargetOutcome = { ok: true } | { ok: false; error: string };
+
+/** What the router has seen of a target since it started. */
+export interface TargetHealth {
+  /** When a request sent to it last got its answer, or failed. */
+  lastCheckedAt: Date;
+  /** Whether that request was answered. */
+  lastOk: boolean;
+  /** When a request sent to it last failed; null when none has. */
+  lastFailureAt: Date | null;
+  /** Why that request failed; null when none has. */
+  lastFailure: string | null;
+}
+
 /** What a strategy reads to pick a candidate. */
 interface StrategyInput {
   /** The requests in flight to each candidate, in candidate order. */
@@ -67,19 +82,26 @@ function targetId(target: PoolCandidate): string {
  * A sticky request goes to the target its key ranks highest (rendezvous hashing), so a target leaving moves only its
  * own keys. With bounded load on, a target running over `maxLoadFactor` times the average is passed over for the next
  * in the key's ranking. The counts live in memory and start at zero.
+ *
+ * It also keeps how the last request to each target went, which the pool's load reports. That is read, never acted
+ * on: a target that failed is still picked. It lives in memory too, and a restart forgets it.
  */
 export class PoolBalancer {
   private readonly inFlight = new Map<string, number>();
   private readonly turns = new Map<string, number>();
+  private readonly health = new Map<string, TargetHealth>();
   private readonly random: () => number;
+  private readonly now: () => Date;
 
   /**
-   * Builds a balancer with nothing in flight.
+   * Builds a balancer with nothing in flight and nothing seen.
    *
    * @param [random] - Returns a number in [0, 1); the random strategy reads it.
+   * @param [now] - Tells the time an outcome is recorded at; a test passes its own clock.
    */
-  constructor(random: () => number = Math.random) {
+  constructor(random: () => number = Math.random, now: () => Date = () => new Date()) {
     this.random = random;
+    this.now = now;
   }
 
   /**
@@ -111,6 +133,41 @@ export class PoolBalancer {
    */
   inFlightTo(providerId: string, model: string): number {
     return this.inFlight.get(namespaceModel(providerId, model)) ?? 0;
+  }
+
+  /**
+   * Records how a request sent to a target went.
+   *
+   * @param providerId - The target's provider.
+   * @param model - The model's id at the provider.
+   * @param outcome - Answered, or failed with why.
+   */
+  recordOutcome(providerId: string, model: string, outcome: TargetOutcome): void {
+    const id = namespaceModel(providerId, model);
+    const at = this.now();
+    const before = this.health.get(id);
+    this.health.set(
+      id,
+      outcome.ok
+        ? {
+            lastCheckedAt: at,
+            lastOk: true,
+            lastFailureAt: before?.lastFailureAt ?? null,
+            lastFailure: before?.lastFailure ?? null,
+          }
+        : { lastCheckedAt: at, lastOk: false, lastFailureAt: at, lastFailure: outcome.error },
+    );
+  }
+
+  /**
+   * Tells how the requests sent to a target have gone.
+   *
+   * @param providerId - The target's provider.
+   * @param model - The model's id at the provider.
+   * @returns What has been seen of it, or undefined when no request has been sent to it since the router started.
+   */
+  healthOf(providerId: string, model: string): TargetHealth | undefined {
+    return this.health.get(namespaceModel(providerId, model));
   }
 
   /**

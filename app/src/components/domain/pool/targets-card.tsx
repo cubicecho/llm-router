@@ -14,7 +14,7 @@ import { useApiErrorToast, useSuccessToast } from '@/lib/toast';
 import { AddTargetDialog } from './add-target-dialog.tsx';
 
 /**
- * Says how busy a target is, or why the pool skips it.
+ * Says how busy a target is, or why the pool skips it, and why its last request failed when it did.
  *
  * @param load - The target's live load; undefined until the first answer.
  * @returns One line for under the target's id.
@@ -24,9 +24,10 @@ function loadText(load: TargetLoad | undefined): string {
     return 'Load not known yet';
   }
   if (load.available === false) {
-    return 'Its provider is disabled or gone, so the pool skips it.';
+    return `${load.unavailableReason ?? 'Its provider is disabled or gone'}, so the pool skips it.`;
   }
-  return `${formatCount(load.inFlight, 'request')} in flight`;
+  const inFlight = `${formatCount(load.inFlight, 'request')} in flight`;
+  return load.lastOk === false ? `${inFlight} · last request failed: ${load.lastFailure}` : inFlight;
 }
 
 interface TargetsCardProps {

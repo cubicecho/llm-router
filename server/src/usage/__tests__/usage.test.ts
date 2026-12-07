@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
-import { providers, usage, workspaces } from '../../db/schema.ts';
+import { pools, providers, usage, workspaces } from '../../db/schema.ts';
 import { UsageLog } from '../log.ts';
 import { readUsage } from '../summary.ts';
 
@@ -10,6 +10,7 @@ describe('usage', () => {
   let db: TestDb;
   let providerId: string;
   let workspaceId: string;
+  let poolId: string;
 
   beforeAll(async () => {
     db = await createTestDb();
@@ -23,8 +24,10 @@ describe('usage', () => {
       .values({ name: 'alpha', baseUrl: 'http://alpha.test/v1' })
       .returning();
     const [workspace] = await db.insert(workspaces).values({ name: 'Team', slug: 'team' }).returning();
+    const [pool] = await db.insert(pools).values({ name: 'fast' }).returning();
     providerId = provider?.id ?? '';
     workspaceId = workspace?.id ?? '';
+    poolId = pool?.id ?? '';
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -40,6 +43,7 @@ describe('usage', () => {
     const summary = await readUsage(db, NOW);
     expect(summary.providers).toEqual([
       {
+        providerId,
         provider: 'alpha',
         requests: 3,
         inputTokens: 6,
@@ -51,7 +55,44 @@ describe('usage', () => {
         days: [{ day: '2026-12-01', requests: 3, inputTokens: 6, outputTokens: 3 }],
       },
     ]);
-    expect(summary.workspaces).toMatchObject([{ workspace: 'team', requests: 2 }]);
+    expect(summary.workspaces).toMatchObject([{ workspaceId, workspace: 'team', requests: 2 }]);
+    expect(summary.pools).toEqual([]);
+  });
+
+  it('adds up the requests that named a pool under it, with the target that served each', async () => {
+    const log = new UsageLog(db, () => NOW);
+    log.record({ providerId, poolId, upstreamId: 'small' }, { inputTokens: 4, outputTokens: 1 });
+    log.record({ providerId, workspaceId, poolId, upstreamId: 'small' });
+    log.record({ providerId, upstreamId: 'small' });
+    await log.settle();
+
+    const summary = await readUsage(db, NOW);
+    expect(summary.pools).toEqual([
+      {
+        poolId,
+        pool: 'fast',
+        requests: 2,
+        inputTokens: 4,
+        outputTokens: 1,
+        models: [{ providerId, provider: 'alpha', upstreamId: 'small', requests: 2, inputTokens: 4, outputTokens: 1 }],
+        days: [{ day: '2026-12-01', requests: 2, inputTokens: 4, outputTokens: 1 }],
+      },
+    ]);
+    expect(summary.providers).toMatchObject([{ requests: 3 }]);
+  });
+
+  it('keeps a renamed provider’s and workspace’s counts together, under the new names', async () => {
+    const log = new UsageLog(db, () => NOW);
+    log.record({ providerId, workspaceId, upstreamId: 'small' });
+    await log.settle();
+    await db.update(providers).set({ name: 'renamed' });
+    await db.update(workspaces).set({ slug: 'moved' });
+    log.record({ providerId, workspaceId, upstreamId: 'small' });
+    await log.settle();
+
+    const summary = await readUsage(db, NOW);
+    expect(summary.providers).toMatchObject([{ providerId, provider: 'renamed', requests: 2 }]);
+    expect(summary.workspaces).toMatchObject([{ workspaceId, workspace: 'moved', requests: 2 }]);
   });
 
   it('keeps old and undated counts in the totals, and lists only recent days', async () => {

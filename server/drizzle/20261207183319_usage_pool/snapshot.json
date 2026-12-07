@@ -1,0 +1,110 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "35746825-35ac-4ef1-aea2-5cc9b1269206",
+  "prevIds": ["014a4503-a34d-4c03-8cc0-956019948ef5"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "usage", "pool_id"],
+      "writes": ["s|col|public.usage.pool_id", "n|col|public.usage.pool_id", "e|col|public.usage.pool_id"],
+      "reads": ["n|tbl|public.usage", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "usage", "idx_usage_pool_id_day"],
+      "writes": [
+        "s|idx|public.idx_usage_pool_id_day",
+        "n|idx|public.idx_usage_pool_id_day",
+        "e|idx|public.idx_usage_pool_id_day",
+        "n|rel|public.idx_usage_pool_id_day"
+      ],
+      "reads": ["n|tbl|public.usage", "n|sch|public", "n|col|public.usage.pool_id", "n|col|public.usage.day"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "usage"],
+      "writes": [
+        "s|fk|public.usage.usage_pool_id_pools_id_fkey",
+        "n|fk|public.usage.usage_pool_id_pools_id_fkey",
+        "e|fk|public.usage.usage_pool_id_pools_id_fkey",
+        "n|con|public.usage.usage_pool_id_pools_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.usage",
+        "n|sch|public",
+        "n|tbl|public.pools",
+        "n|sch|public",
+        "n|col|public.usage.pool_id",
+        "n|col|public.pools.id",
+        "e|uniqueness|public.pools.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "usage",
+        "name": "pool_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "usage",
+        "name": "idx_usage_pool_id_day",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "pool_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "day",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "usage",
+        "name": "usage_pool_id_pools_id_fkey",
+        "nameExplicit": false,
+        "columns": ["pool_id"],
+        "schemaTo": "public",
+        "tableTo": "pools",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

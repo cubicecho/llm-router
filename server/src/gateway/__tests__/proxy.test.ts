@@ -50,6 +50,7 @@ describe('routeBody', () => {
     const routed = routeBody(SCOPE, { model: 'alpha/small', temperature: 0 }, routing());
     expect(routed.provider).toBe(ALPHA);
     expect(routed.body).toEqual({ model: 'small', temperature: 0 });
+    expect(routed.poolId).toBeUndefined();
   });
 
   it('refuses a body with no model string as a 400', () => {
@@ -75,6 +76,7 @@ describe('routeBody with a pool', () => {
 
     expect([first.provider, first.body.model]).toEqual([ALPHA, 'small']);
     expect([second.provider, second.body.model]).toEqual([BETA, 'big']);
+    expect(first.poolId).toBe('shared-id');
   });
 
   it('holds the target slot until it is released', () => {
@@ -201,8 +203,45 @@ describe('proxyToProvider', () => {
 
     expect(sent.map(({ url }) => url)).toEqual(['http://alpha.test/v1/chat/completions']);
     expect(JSON.parse(sent[0]?.request.body ?? '')).toMatchObject({ model: 'small' });
-    expect(counted).toMatchObject([{ served: { providerId: 'alpha-id', upstreamId: 'small' } }]);
+    expect(counted).toMatchObject([{ served: { poolId: 'shared-id', providerId: 'alpha-id', upstreamId: 'small' } }]);
     expect(balancer.inFlightTo('alpha-id', 'small')).toBe(0);
+  });
+
+  it('counts a model asked for directly under no pool', async () => {
+    await request(proxyApp(jsonAnswer)).post('/chat/completions').send(CHAT_BODY);
+    expect(counted[0]?.served.poolId).toBeUndefined();
+  });
+
+  it('records an answered request as the target’s last check', async () => {
+    await request(proxyApp(jsonAnswer)).post('/chat/completions').send({ model: 'shared', messages: [] });
+    expect(balancer.healthOf('alpha-id', 'small')).toMatchObject({ lastOk: true, lastFailure: null });
+  });
+
+  it('records a provider that cannot be reached as the target’s last failure', async () => {
+    const unreachable: UpstreamFetch = async () => {
+      throw new Error('connect ECONNREFUSED');
+    };
+    await request(proxyApp(unreachable)).post('/chat/completions').send({ model: 'shared' });
+    expect(balancer.healthOf('alpha-id', 'small')).toMatchObject({
+      lastOk: false,
+      lastFailure: 'Provider "alpha" could not be reached',
+    });
+  });
+
+  it('records a 5xx as a failure, and a refused request as answered', async () => {
+    const failing: UpstreamFetch = async () => Response.json({}, { status: HttpStatus.ServiceUnavailable });
+    await request(proxyApp(failing)).post('/chat/completions').send(CHAT_BODY);
+    expect(balancer.healthOf('alpha-id', 'small')).toMatchObject({
+      lastOk: false,
+      lastFailure: 'The provider answered 503',
+    });
+
+    const refusing: UpstreamFetch = async () => Response.json({}, { status: HttpStatus.BadRequest });
+    await request(proxyApp(refusing)).post('/chat/completions').send(CHAT_BODY);
+    expect(balancer.healthOf('alpha-id', 'small')).toMatchObject({
+      lastOk: true,
+      lastFailure: 'The provider answered 503',
+    });
   });
 
   it('frees the pool slot when the provider cannot be reached', async () => {
@@ -334,6 +373,10 @@ describe('proxyToProvider', () => {
     const answer: UpstreamFetch = async () => new Response(broken);
     await expect(request(proxyApp(answer)).post('/chat/completions').send(CHAT_BODY)).rejects.toThrow();
     expect(console.warn).toHaveBeenCalledWith('[gateway] stream from provider "alpha" broke: provider went away');
+    expect(balancer.healthOf('alpha-id', 'small')).toMatchObject({
+      lastOk: false,
+      lastFailure: 'The answer broke off: provider went away',
+    });
   });
 
   it('logs nothing when the client leaves a stream', async () => {
@@ -388,6 +431,8 @@ describe('proxyToProvider', () => {
     client.abort();
     await expect(call).rejects.toThrow();
     await vi.waitFor(() => expect(providerSignal?.aborted).toBe(true));
+    // A client that left says nothing about the provider.
+    expect(balancer.healthOf('alpha-id', 'small')).toBeUndefined();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });

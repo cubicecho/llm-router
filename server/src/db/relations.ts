@@ -31,6 +31,7 @@ export const relations = defineRelations(schema, (relate) => ({
   pools: {
     targets: relate.many.poolTargets(),
     workspaces: relate.many.workspaces(),
+    usage: relate.many.usage(),
   },
   poolTargets: {
     pool: relate.one.pools({ from: relate.poolTargets.poolId, to: relate.pools.id, optional: false }),
@@ -46,6 +47,7 @@ export const relations = defineRelations(schema, (relate) => ({
   },
   usage: {
     workspace: relate.one.workspaces({ from: relate.usage.workspaceId, to: relate.workspaces.id }),
+    pool: relate.one.pools({ from: relate.usage.poolId, to: relate.pools.id }),
     provider: relate.one.providers({ from: relate.usage.providerId, to: relate.providers.id, optional: false }),
   },
 }));

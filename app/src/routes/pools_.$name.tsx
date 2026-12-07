@@ -8,6 +8,7 @@ import { DeletePoolButton } from '@/components/domain/pool/delete-pool-button';
 import { PoolDialog } from '@/components/domain/pool/pool-dialog';
 import { AFFINITY_TEXT, boundedLoadText, STRATEGY_TEXT } from '@/components/domain/pool/pool-text';
 import { TargetsCard } from '@/components/domain/pool/targets-card';
+import { UsageCard } from '@/components/domain/usage/usage-card';
 import { PAGE_BODY_CLASS } from '@/components/layouts/page-body';
 import { LoadState } from '@/components/load-state';
 import { PageLayout } from '@/components/page-layout';
@@ -22,7 +23,7 @@ export const Route = createFileRoute('/pools_/$name')({
   component: PoolDetailPage,
 });
 
-/** The page of one pool: its switch, how it places requests, its targets with their load, and how to call it. */
+/** The page of one pool: its switch, how it places requests, its targets with their load, its usage and how to call it. */
 function PoolDetailPage() {
   const { name } = Route.useParams();
   const navigate = useNavigate();
@@ -119,6 +120,8 @@ function PoolDetailPage() {
               />
 
               <TargetsCard pool={pool} />
+
+              <UsageCard scope={{ kind: 'pool', id: name }} />
 
               <ConnectCard
                 path={GLOBAL_ENDPOINT_PATH}
