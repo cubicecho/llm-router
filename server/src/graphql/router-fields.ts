@@ -1,5 +1,5 @@
 // The fields generated CRUD cannot express: a provider's write-only key, the lists a workspace or pool replaces whole,
-// the live model listings and pool load, usage, and the router's status.
+// the live model listings and pool load, usage, the router's status, and the providers found on the LAN.
 
 import { badInput, notFound } from '@cubicecho/server-kit/graphql';
 import { MS_PER_SECOND, workspaceEndpointPath } from '@llm-router/shared';
@@ -14,6 +14,7 @@ import {
 } from 'graphql';
 import { SERVER_VERSION } from '../core/version.ts';
 import { providers, usage, workspaces } from '../db/schema.ts';
+import type { ProviderKind } from '../discovery/lan-providers.ts';
 import { globalScope, workspaceScope } from '../gateway/endpoint-scope.ts';
 import { listScopeModels, type ScopedModel, skippedListing } from '../gateway/models.ts';
 import { namespaceModel } from '../gateway/naming.ts';
@@ -108,6 +109,29 @@ const ROUTER_SDL = parse(`
     workspaces: [UsageSummary!]!
     pools: [UsageSummary!]!
   }
+  "Whether a provider found on the local network serves models or agents."
+  enum LanProviderKind { MODELS AGENTS }
+  "A provider another host on the local network announces. Only offered: anything on the LAN can announce, so a person adds it."
+  type LanProvider {
+    "Its mDNS instance name, unique on the network, such as LLM Router on nas."
+    name: String!
+    "The announcing host's mDNS name, such as nas.local."
+    host: String!
+    "The OpenAI base URL to add it with, version path included."
+    baseUrl: String!
+    kind: LanProviderKind!
+    "Names of the headers it needs, never their values. Empty when none."
+    requiredHeaders: [String!]!
+    "How many models it lists, or null when it wants a key before listing."
+    modelCount: Int
+  }
+  "What the router has found on the local network."
+  type LanDiscovery {
+    "Whether it watches the network (MDNS_DISCOVER). Off, providers is empty."
+    enabled: Boolean!
+    "What other hosts announce now, by name. The router's own announcement is left out."
+    providers: [LanProvider!]!
+  }
   "One provider's place in a workspace."
   input MemberInput {
     providerId: UUID!
@@ -147,6 +171,8 @@ const ROUTER_SDL = parse(`
     poolLoad(id: UUID, name: String): [TargetLoad!]!
     "Request and token counts."
     usageReport: UsageReport!
+    "The providers other hosts announce on the local network, to offer under Add provider."
+    lanDiscovery: LanDiscovery!
   }
 
   extend type Mutation {
@@ -162,6 +188,9 @@ const ROUTER_SDL = parse(`
     resetUsage: Boolean!
   }
 `);
+
+/** A found provider's kind as GraphQL names it. */
+const LAN_KIND_TO_GRAPHQL = { models: 'MODELS', agents: 'AGENTS' } as const satisfies Record<ProviderKind, string>;
 
 /**
  * Finds an object type whose fields are about to get resolvers.
@@ -270,6 +299,10 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
       workspaceCount,
     };
   };
+  field(query, 'lanDiscovery').resolve = (_root, _args, { lanProviders }: Context) => ({
+    enabled: lanProviders.enabled,
+    providers: lanProviders.list().map((found) => ({ ...found, kind: LAN_KIND_TO_GRAPHQL[found.kind] })),
+  });
   field(query, 'providerModels').resolve = async (
     _root,
     args: { id?: string | null; name?: string | null; refresh: boolean },

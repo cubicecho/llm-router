@@ -1,6 +1,7 @@
 import { httpUrlSchema, type ProviderStatus, providerNameSchema } from '@llm-router/shared';
 import { CheckboxField, InputField, SwitchField, TextareaField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
+import { type LanProviderDraft, LanProviderPicker } from '@/components/domain/provider/lan-provider-picker';
 import { providerLabel } from '@/components/domain/provider/provider-label';
 import { FormDialogFooter } from '@/components/layouts/form-dialog-footer';
 import { PasswordField } from '@/components/password-field';
@@ -80,6 +81,14 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
     },
   });
 
+  /** Fills the form from a provider found on the network. The values of the headers it needs are left to the user. */
+  const startFrom = (draft: LanProviderDraft) => {
+    form.setFieldValue('name', draft.name);
+    form.setFieldValue('displayName', draft.displayName);
+    form.setFieldValue('baseUrl', draft.baseUrl);
+    form.setFieldValue('headers', draft.headers);
+  };
+
   return (
     <DialogLayout
       open={open}
@@ -101,6 +110,8 @@ export function ProviderDialog({ open, onOpenChange, provider }: ProviderDialogP
       contentSlot={
         <FormElement id={FORM_ID} onSubmit={() => form.handleSubmit()} className="gap-5">
           {serverError && <Alert variant="destructive" title="Could not save the provider" description={serverError} />}
+
+          {isEdit === false && <LanProviderPicker onPick={startFrom} />}
 
           {isEdit === false && (
             <InputField

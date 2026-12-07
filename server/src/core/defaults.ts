@@ -79,7 +79,15 @@ export const USAGE_DEFAULTS: Readonly<UsageSettings> = Object.freeze({
 export interface DiscoverySettings {
   /** Whether the router announces its `/v1` over mDNS as an `_llm._tcp` models provider. `MDNS_ADVERTISE` overrides it. */
   advertise: boolean;
+  /**
+   * Whether the router watches the network for `_llm._tcp` providers and offers them under Add provider.
+   * `MDNS_DISCOVER` overrides it.
+   */
+  discover: boolean;
 }
 
-/** Off: mDNS needs the host's network, and a router nobody looks for has no reason to multicast. */
-export const DISCOVERY_DEFAULTS: Readonly<DiscoverySettings> = Object.freeze({ advertise: false });
+/**
+ * Both off: mDNS needs the host's network, a router nobody looks for has no reason to multicast, and one that looks
+ * has to trust the network enough to suggest what it finds.
+ */
+export const DISCOVERY_DEFAULTS: Readonly<DiscoverySettings> = Object.freeze({ advertise: false, discover: false });

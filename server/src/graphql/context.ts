@@ -1,4 +1,5 @@
 import type { DB } from '../db/client.ts';
+import type { LanProviders } from '../discovery/lan-providers.ts';
 import type { PoolBalancer } from '../gateway/balancer.ts';
 import type { ModelCatalog } from '../gateway/models.ts';
 
@@ -11,4 +12,6 @@ export interface Context {
   balancer: PoolBalancer;
   /** When the server started, for its uptime. */
   startedAt: Date;
+  /** The providers other hosts announce on the LAN, held while `MDNS_DISCOVER` is on. */
+  lanProviders: LanProviders;
 }

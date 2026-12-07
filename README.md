@@ -150,6 +150,7 @@ UI. Everything else is an environment variable, read at start:
 | `ALLOWED_ORIGINS` | extra browser origins allowed to call `/v1`, separated by commas |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS`, `HTTP_OUTBOUND_KEEP_ALIVE_TIMEOUT_MS` | idle-connection timeouts, see `.env.example` |
 | `MDNS_ADVERTISE` | `true` announces `/v1` on the local network (default `false`); see below |
+| `MDNS_DISCOVER` | `true` offers providers other hosts announce under **Add provider** (default `false`); see below |
 
 ### Being found on the network
 
@@ -163,9 +164,22 @@ and no header values. It is off by default, and is skipped when `HOST` binds
 loopback only, since nothing on the LAN could reach it then. It stops on
 shutdown.
 
+With `MDNS_DISCOVER=true`, the router watches the network for other `_llm._tcp`
+providers (another llm-router, agent-router, ai-router, anything announcing
+through `@cubicecho/provider-discovery`), skipping its own announcement, and
+**Providers → Add provider** offers each as a starting point: picking one fills
+in a name, the base URL and the names of the headers it needs, and leaves their
+values (and the API key) to you. A provider whose kind is `agents` is offered
+like any other, with its kind shown. Nothing is added until you submit the
+form: anything on the LAN can announce, so a person decides. What is found is
+held in memory and also served to GraphQL clients as `lanDiscovery { enabled
+providers { name host baseUrl kind requiredHeaders modelCount } }`. Announcing
+and watching are separate switches: being found and trusting what is found are
+two decisions.
+
 mDNS uses multicast, which Docker's default bridge network drops. In a
 container, run the router with `network_mode: host` (and drop its `ports`) for
-the announcement to reach the LAN.
+the announcement or the watch to reach the LAN.
 
 ### Upgrading from 1.x
 

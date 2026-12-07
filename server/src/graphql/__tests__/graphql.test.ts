@@ -4,6 +4,8 @@ import { Response } from 'undici';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeTestDb, createTestDb, resetTestDb, type TestDb } from '../../db/__tests__/test-db.ts';
 import { pools, providers, usage, workspaces } from '../../db/schema.ts';
+import { fakeWatch, lanProvider } from '../../discovery/__tests__/lan-providers.ts';
+import { createLanProviders } from '../../discovery/lan-providers.ts';
 import { PoolBalancer } from '../../gateway/balancer.ts';
 import type { UpstreamFetch } from '../../gateway/upstream-fetch.ts';
 import { createApp } from '../../http/app.ts';
@@ -186,6 +188,43 @@ describe('/graphql', () => {
     );
     expect(routerStatus).toEqual({ providerCount: 1 });
     expect(providerModels.models).toEqual([{ id: 'alpha/small' }, { id: 'alpha/large' }]);
+  });
+
+  it('answers lanDiscovery as off and empty unless the app is given a watch', async () => {
+    const { lanDiscovery } = await ok('{ lanDiscovery { enabled providers { name } } }');
+    expect(lanDiscovery).toEqual({ enabled: false, providers: [] });
+  });
+
+  it('offers what the LAN announces, without its own announcement', async () => {
+    const fake = fakeWatch();
+    const lanProviders = createLanProviders({
+      isEnabled: true,
+      ownName: 'LLM Router on nas',
+      log: () => undefined,
+      watch: fake.watch,
+    });
+    await lanProviders.start();
+    const { onUp } = fake.handlers();
+    onUp(lanProvider({ name: 'LLM Router on nas' }));
+    onUp(lanProvider({ name: 'Agents on box', kind: 'agents', requiredHeaders: ['Authorization'], models: null }));
+    app = createApp({ db, fetch, appDistDir: '/nonexistent', lanProviders });
+    const { lanDiscovery } = await ok(
+      '{ lanDiscovery { enabled providers { name host baseUrl kind requiredHeaders modelCount } } }',
+    );
+    expect(lanDiscovery).toEqual({
+      enabled: true,
+      providers: [
+        {
+          name: 'Agents on box',
+          host: 'box.local',
+          baseUrl: 'http://192.168.1.20:4000/v1',
+          kind: 'AGENTS',
+          requiredHeaders: ['Authorization'],
+          modelCount: null,
+        },
+      ],
+    });
+    await lanProviders.stop();
   });
 
   it('refuses a list past the page-size cap', async () => {

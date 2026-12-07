@@ -26,7 +26,7 @@ Monorepo (npm workspaces): `shared/` (zod schemas and types, the contract),
 | `graphql/` | `/graphql`: the schema generated from the tables, the router's own fields (`router-fields.ts`), write checks and error mapping |
 | `gateway/` | the `/v1` endpoints: model naming, scopes, model listing, the proxy, the pool balancer |
 | `usage/` | request and token counts: reading them out of responses, writing a row per request, summing them up |
-| `discovery/` | announcing `/v1` on the LAN over mDNS (`_llm._tcp`, kind `models`) while `MDNS_ADVERTISE` is on |
+| `discovery/` | announcing `/v1` on the LAN over mDNS (`_llm._tcp`, kind `models`) while `MDNS_ADVERTISE` is on, and holding the `_llm._tcp` providers other hosts announce while `MDNS_DISCOVER` is on |
 
 ## Commands
 
@@ -122,7 +122,12 @@ A single story file: `cd app && npx vitest run -c vitest.stories.config.ts src/r
 - **The mDNS announcement is behind `MDNS_ADVERTISE`, off by default** (`discovery/advertiser.ts`, through
   `@cubicecho/provider-discovery`). It names no header while there is no auth; when #21 brings keys, add
   `Authorization` to `requiredHeaders` there. It is skipped when `HOST` is loopback, and closed first on shutdown.
-  Tests inject `start`; nothing in them multicasts.
+  Tests inject `start`; nothing in them multicasts. It stays on provider-discovery rather than server-kit's
+  `createLanAdvertiser`, which always announces `_graphql._tcp` too and needs `@cubicecho/graphql-mdns-discovery`.
+- **Watching the LAN is behind its own `MDNS_DISCOVER`, off by default** (`discovery/lan-providers.ts`, through
+  `watchProviders`, imported only when on). It skips the router's own instance name, holds what it finds in memory,
+  and serves it as `lanDiscovery` (`graphql/router-fields.ts`). It only ever offers: **Add provider** prefills from a
+  found provider (`LanProviderPicker`), and a person submits it. Tests inject `watch`; nothing in them multicasts.
 - **`config/import.ts` runs at boot** and does nothing unless the database is
   empty. It never logs a token or a key.
 - **Usage is counted in the proxy, from the provider's own numbers.** The

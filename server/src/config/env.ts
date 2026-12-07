@@ -190,3 +190,14 @@ export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
 export function mdnsAdvertise(env: NodeJS.ProcessEnv = process.env): boolean {
   return envFlag(env.MDNS_ADVERTISE, DISCOVERY_DEFAULTS.advertise);
 }
+
+/**
+ * Whether the router watches the local network for providers to offer under Add provider: `MDNS_DISCOVER`, or off.
+ * A switch of its own, apart from `MDNS_ADVERTISE`: being found and trusting what is found are two decisions.
+ *
+ * @param [env] - The process environment.
+ * @returns True when `MDNS_DISCOVER` is `1`, `true` or `yes`.
+ */
+export function mdnsDiscover(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envFlag(env.MDNS_DISCOVER, DISCOVERY_DEFAULTS.discover);
+}

@@ -2,6 +2,7 @@ import type {
   CreatePoolRequest,
   CreateProviderRequest,
   CreateWorkspaceRequest,
+  LanDiscovery,
   ModelsResponse,
   PoolLoad,
   PoolStatus,
@@ -29,6 +30,7 @@ const WORKSPACE_MODELS_SEGMENT = 'models';
 /** Every query key the app uses; a key that starts with another is invalidated along with it. */
 export const queryKeys = {
   status: ['status'] as const,
+  lanDiscovery: ['lan-discovery'] as const,
   providers: ['providers'] as const,
   provider: (name: string) => ['providers', name] as const,
   providerModels: (name: string) => ['providers', name, 'models'] as const,
@@ -74,6 +76,20 @@ export function useUsage(): Query<UsageResponse> {
     queryKey: queryKeys.usage,
     queryFn: api.getUsage,
     refetchInterval: POLLING_DEFAULTS.usageMs,
+  });
+}
+
+/**
+ * Reads the providers other hosts announce on the local network, and keeps them polled while the caller shows them.
+ *
+ * @returns The query; `data.enabled` says whether the router looks, `data.providers` what it has found.
+ */
+export function useLanDiscovery(): Query<LanDiscovery> {
+  return useQuery({
+    queryKey: queryKeys.lanDiscovery,
+    queryFn: api.getLanDiscovery,
+    refetchInterval: POLLING_DEFAULTS.statusMs,
+    retry: false,
   });
 }
 

@@ -8,6 +8,7 @@ import { HTTP_DEFAULTS } from '../core/defaults.ts';
 import { forbidden, notFound } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import type { DB } from '../db/client.ts';
+import { disabledLanProviders, type LanProviders } from '../discovery/lan-providers.ts';
 import { PoolBalancer } from '../gateway/balancer.ts';
 import { globalScope, workspaceScope } from '../gateway/endpoint-scope.ts';
 import { ModelCatalog } from '../gateway/models.ts';
@@ -58,6 +59,8 @@ export interface AppDeps {
   usage?: UsageLog;
   /** Override for tests; a balancer with nothing in flight when absent. */
   balancer?: PoolBalancer;
+  /** The providers found on the LAN. Boot passes its own; one that never watches when absent. */
+  lanProviders?: LanProviders;
   /** Override for tests; `RESPONSE_TIMEOUT_MS` when absent. */
   responseTimeoutMs?: number;
   /** Override for tests; `<repo>/app/dist` when absent. */
@@ -96,7 +99,13 @@ export function createApp(deps: AppDeps): express.Express {
     res.status(health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable).json(health);
   });
 
-  const graphql = createGraphQLHandler({ db, catalog, balancer, startedAt: new Date() });
+  const graphql = createGraphQLHandler({
+    db,
+    catalog,
+    balancer,
+    startedAt: new Date(),
+    lanProviders: deps.lanProviders ?? disabledLanProviders(),
+  });
   // `all`, not `use`: a mounted `use` strips the path, and Yoga matches its endpoint itself.
   app.all(graphql.graphqlEndpoint, createOriginMiddleware(getAllowedOrigins), (req, res) => graphql(req, res));
 

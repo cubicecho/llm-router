@@ -1,4 +1,6 @@
 import {
+  type LanDiscovery,
+  lanDiscoverySchema,
   type ModelsResponse,
   modelsResponseSchema,
   type PoolLoad,
@@ -180,6 +182,51 @@ export function routerStatus(overrides: Partial<RouterStatus> = {}): RouterStatu
     workspaceCount: 1,
     ...overrides,
   });
+}
+
+/**
+ * Builds what the router found on the network: an open llama.cpp box and an agent host that wants a key and one more
+ * header.
+ *
+ * @param [overrides] - Whether it looks, or what it found.
+ * @returns The answer, parsed through the shared schema.
+ */
+export function lanDiscovery(overrides: Partial<LanDiscovery> = {}): LanDiscovery {
+  return lanDiscoverySchema.parse({
+    enabled: true,
+    providers: [
+      {
+        name: 'Agents on gpu-box',
+        host: 'gpu-box.local',
+        baseUrl: 'http://192.168.1.30:4000/v1',
+        kind: 'agents',
+        requiredHeaders: ['Authorization', 'X-Workspace'],
+        modelCount: null,
+      },
+      {
+        name: 'llama.cpp on gpu-box',
+        host: 'gpu-box.local',
+        baseUrl: 'http://192.168.1.30:8080/v1',
+        kind: 'models',
+        requiredHeaders: [],
+        modelCount: 3,
+      },
+    ],
+    ...overrides,
+  });
+}
+
+/**
+ * Turns what the router found into the answer GraphQL gives, its kinds in constant case.
+ *
+ * @param discovery - What the app reads.
+ * @returns The `lanDiscovery` field's value.
+ */
+export function lanDiscoveryAnswer(discovery: LanDiscovery) {
+  return {
+    ...discovery,
+    providers: discovery.providers.map((found) => ({ ...found, kind: found.kind.toUpperCase() })),
+  };
 }
 
 /** What the local provider has been asked for: one busy chat model and one embedding model, over two days. */
@@ -379,6 +426,8 @@ export interface FixtureServer {
   /** Every pool's load. */
   poolLoad: PoolLoad;
   usage: UsageResponse;
+  /** What the router found on the local network. Off and empty unless a story gives it. */
+  lanDiscovery: LanDiscovery;
 }
 
 /** The variables of an operation that names a row, as a mocked answer is handed them. */
@@ -403,6 +452,7 @@ export function appRoutes(overrides: Partial<FixtureServer> = {}): ApiRoutes {
     workspaceModels: { research: WORKSPACE_MODELS },
     poolLoad: POOL_LOAD,
     usage: usage(),
+    lanDiscovery: lanDiscovery({ enabled: false, providers: [] }),
     ...overrides,
   };
   const workspaceRows = server.workspaces.map(workspaceRow);
@@ -432,5 +482,6 @@ export function appRoutes(overrides: Partial<FixtureServer> = {}): ApiRoutes {
     },
     PoolLoad: { poolLoad: server.poolLoad.targets },
     UsageReport: { usageReport: usageReport(server.usage) },
+    LanDiscovery: { lanDiscovery: lanDiscoveryAnswer(server.lanDiscovery) },
   };
 }

@@ -9,6 +9,7 @@ import {
   listenHost,
   listenPort,
   mdnsAdvertise,
+  mdnsDiscover,
   outboundKeepAliveTimeoutMs,
   responseTimeoutMs,
   retiredAuthVariables,
@@ -127,6 +128,24 @@ describe('mdnsAdvertise', () => {
     }
     for (const MDNS_ADVERTISE of ['0', 'false', 'no', 'on?']) {
       expect(mdnsAdvertise({ MDNS_ADVERTISE })).toBe(false);
+    }
+  });
+});
+
+describe('mdnsDiscover', () => {
+  it('is off unless MDNS_DISCOVER turns it on, whatever MDNS_ADVERTISE says', () => {
+    expect(DISCOVERY_DEFAULTS.discover).toBe(false);
+    expect(mdnsDiscover({})).toBe(false);
+    expect(mdnsDiscover({ MDNS_DISCOVER: '' })).toBe(false);
+    expect(mdnsDiscover({ MDNS_ADVERTISE: 'true' })).toBe(false);
+  });
+
+  it('reads 1, true and yes as on, and anything else as off', () => {
+    for (const MDNS_DISCOVER of ['1', 'true', ' YES ']) {
+      expect(mdnsDiscover({ MDNS_DISCOVER })).toBe(true);
+    }
+    for (const MDNS_DISCOVER of ['0', 'false', 'off']) {
+      expect(mdnsDiscover({ MDNS_DISCOVER })).toBe(false);
     }
   });
 });

@@ -8,11 +8,13 @@ import {
   listenHost,
   listenPort,
   mdnsAdvertise,
+  mdnsDiscover,
   retiredAuthVariables,
 } from './config/env.ts';
 import { importFiles } from './config/import.ts';
 import { openDatabase } from './db/client.ts';
-import { createRouterAdvertiser, isLoopbackHost } from './discovery/advertiser.ts';
+import { createRouterAdvertiser, isLoopbackHost, routerInstanceName } from './discovery/advertiser.ts';
+import { createLanProviders } from './discovery/lan-providers.ts';
 import { createApp } from './http/app.ts';
 import { tuneInbound } from './http/tuning.ts';
 import { UsageLog } from './usage/log.ts';
@@ -27,7 +29,13 @@ async function main(): Promise<void> {
   await importFiles(db, dataDir());
 
   const usage = new UsageLog(db);
-  const app = createApp({ db, usage });
+  // Offered under Add provider, never added: anything on the LAN can announce.
+  const lanProviders = createLanProviders({
+    isEnabled: mdnsDiscover(),
+    ownName: routerInstanceName(),
+    log: (message) => console.log(`[discovery] ${message}`),
+  });
+  const app = createApp({ db, usage, lanProviders });
   const port = listenPort();
   // Unset binds all interfaces (Docker/LAN); set HOST=127.0.0.1 to restrict to localhost.
   const host = listenHost();
@@ -53,12 +61,15 @@ async function main(): Promise<void> {
     }
     // After listen, so whoever finds the announcement can already reach /v1.
     void advertiser.sync();
+    void lanProviders.start();
   };
   const server = host === undefined ? app.listen(port, onListen) : app.listen(port, host, onListen);
   tuneInbound(server);
   stopOnSignals(server, {
     // First, so the goodbye goes out while the router still answers.
-    before: () => advertiser.close(),
+    before: async () => {
+      await Promise.all([advertiser.close(), lanProviders.stop()]);
+    },
     after: async () => {
       await usage.settle();
       await close();
