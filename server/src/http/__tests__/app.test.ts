@@ -175,6 +175,39 @@ describe('LLM Router', () => {
       expect(res.status).toBe(403);
       expect(res.body.error.type).toBe('permission_error');
     });
+
+    it.each(['/w/default/v1/models', '/props', '/w/default/props'])(
+      "refuses a browser origin that is not allowed on %s in OpenAI's envelope",
+      async (path) => {
+        const res = await request(app).get(path).set('Origin', 'https://evil.example');
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({
+          error: {
+            message: 'Origin "https://evil.example" is not allowed',
+            type: 'permission_error',
+            param: null,
+            code: 'forbidden',
+          },
+        });
+      },
+    );
+
+    it('refuses a browser origin that is not allowed on /graphql as { error, code }', async () => {
+      const res = await request(app)
+        .post('/graphql')
+        .set('Origin', 'https://evil.example')
+        .send({ query: '{ __typename }' });
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: 'Origin "https://evil.example" is not allowed', code: 'FORBIDDEN' });
+    });
+
+    it('lets a loopback browser origin through to /graphql', async () => {
+      const res = await request(app)
+        .post('/graphql')
+        .set('Origin', 'http://localhost:3000')
+        .send({ query: '{ __typename }' });
+      expect(res.status).toBe(200);
+    });
   });
 
   describe('providers', () => {
