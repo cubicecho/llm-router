@@ -120,6 +120,9 @@ export type DayUsage = z.infer<typeof dayUsageSchema>;
  * The totals are all-time, so they can exceed the sum of `days`, which only go back as far as the router keeps them.
  */
 export const providerUsageSchema = tokenUsageSchema.extend({
+  /** The provider's id, which a rename keeps. */
+  providerId: z.string(),
+  /** The provider's name. */
   provider: z.string(),
   models: z.array(modelUsageSchema),
   days: z.array(dayUsageSchema),
@@ -127,28 +130,48 @@ export const providerUsageSchema = tokenUsageSchema.extend({
 /** The usage of one provider. */
 export type ProviderUsage = z.infer<typeof providerUsageSchema>;
 
-/** The usage of one model through one workspace. */
-export const workspaceModelUsageSchema = modelUsageSchema.extend({
-  /** The provider that served the model. */
+/** The usage of one model through one workspace or pool. */
+export const scopeModelUsageSchema = modelUsageSchema.extend({
+  /** The id of the provider that served the model. */
+  providerId: z.string(),
+  /** The name of the provider that served the model. */
   provider: z.string(),
 });
-/** The usage of one model through one workspace. */
-export type WorkspaceModelUsage = z.infer<typeof workspaceModelUsageSchema>;
+/** The usage of one model through one workspace or pool. */
+export type ScopeModelUsage = z.infer<typeof scopeModelUsageSchema>;
 
 /** The usage of one workspace's endpoint: its totals, each model called through it, and each recent day, newest first. */
 export const workspaceUsageSchema = tokenUsageSchema.extend({
+  /** The workspace's id, which a rename or a new slug keeps. */
+  workspaceId: z.string(),
   /** The workspace's slug. */
   workspace: z.string(),
-  models: z.array(workspaceModelUsageSchema),
+  models: z.array(scopeModelUsageSchema),
   days: z.array(dayUsageSchema),
 });
 /** The usage of one workspace's endpoint. */
 export type WorkspaceUsage = z.infer<typeof workspaceUsageSchema>;
 
-/** The request and token counts: every provider that has been called, and every workspace that has been called through. */
+/** The usage of one pool: its totals, each target model that served it, and each recent day, newest first. */
+export const poolUsageSchema = tokenUsageSchema.extend({
+  /** The pool's id. */
+  poolId: z.string(),
+  /** The pool's name. */
+  pool: z.string(),
+  models: z.array(scopeModelUsageSchema),
+  days: z.array(dayUsageSchema),
+});
+/** The usage of one pool. */
+export type PoolUsage = z.infer<typeof poolUsageSchema>;
+
+/**
+ * The request and token counts: every provider that has been called, every workspace that has been called through,
+ * and every pool that has been asked for.
+ */
 export const usageResponseSchema = z.object({
   providers: z.array(providerUsageSchema),
   workspaces: z.array(workspaceUsageSchema),
+  pools: z.array(poolUsageSchema),
 });
 /** The request and token counts. */
 export type UsageResponse = z.infer<typeof usageResponseSchema>;
@@ -236,6 +259,16 @@ export const targetLoadSchema = poolTargetSchema.extend({
   inFlight: z.number().int().nonnegative(),
   /** False when its provider is missing or disabled, so the pool skips it. */
   available: z.boolean(),
+  /** Why the pool skips it; null while it is available. */
+  unavailableReason: z.string().nullable(),
+  /** When a request sent to it last got its answer or failed, as an ISO time; null when none has since the router started. */
+  lastCheckedAt: z.string().nullable(),
+  /** Whether that request was answered; null when none has been sent. */
+  lastOk: z.boolean().nullable(),
+  /** When a request sent to it last failed, as an ISO time; null when none has. */
+  lastFailureAt: z.string().nullable(),
+  /** Why that request failed. */
+  lastFailure: z.string().nullable(),
 });
 /** One target of a pool, as it stands right now. */
 export type TargetLoad = z.infer<typeof targetLoadSchema>;

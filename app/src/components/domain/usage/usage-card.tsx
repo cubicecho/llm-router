@@ -12,7 +12,7 @@ import { type UsageScope, useScopeUsage } from './scope-usage.ts';
 import { UsageText } from './usage-text.tsx';
 
 interface UsageCardProps {
-  /** The provider or the workspace to show. */
+  /** The provider, the workspace or the pool to show. */
   scope: UsageScope;
 }
 
@@ -21,10 +21,11 @@ const DESCRIPTIONS = {
   provider: 'Requests the provider answered through this router and the tokens it reported for them, in and out.',
   workspace:
     "Requests answered through this workspace's endpoint and the tokens the providers reported for them, in and out.",
+  pool: 'Requests that named this pool, by the target that answered each, and the tokens its provider reported, in and out.',
 } as const satisfies Record<UsageScope['kind'], string>;
 
 /**
- * What one provider, or one workspace's endpoint, has been asked for: the totals, each model that has been called, and
+ * What one provider, one workspace's endpoint or one pool has been asked for: the totals, each model that has been called, and
  * each recent day. A model that is no longer listed keeps its row, since its tokens were still spent. The totals are
  * all-time, so they can be more than the days add up to: the router keeps a day's own counts only for a while.
  */

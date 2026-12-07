@@ -8,6 +8,8 @@ import type { ReportedUsage } from './reader.ts';
 export interface ServedBy {
   /** The workspace whose endpoint was called; left out for the global endpoint. */
   workspaceId?: string | undefined;
+  /** The pool the request named; left out for a model asked for directly. */
+  poolId?: string | undefined;
   providerId: string;
   /** The model's id at the provider. */
   upstreamId: string;
@@ -64,6 +66,7 @@ export class UsageLog {
     await this.db.insert(usage).values({
       day: localDay(this.now()),
       workspaceId: served.workspaceId ?? null,
+      poolId: served.poolId ?? null,
       providerId: served.providerId,
       model: served.upstreamId,
       inputTokens: reported?.inputTokens ?? 0,

@@ -54,6 +54,16 @@ const ROUTER_SDL = parse(`
     inFlight: Int!
     "False when its provider is disabled, so the pool skips it."
     available: Boolean!
+    "Why the pool skips it; null while it is available."
+    unavailableReason: String
+    "When a request sent to it, through a pool or directly, last got its answer or failed. Null when none has since the router started."
+    lastCheckedAt: DateTime
+    "Whether that request was answered: false when the provider could not be reached, timed out, answered 5xx or 429, or broke off. Null when none has been sent."
+    lastOk: Boolean
+    "When a request sent to it last failed, since the router started. A failure does not make the pool skip it."
+    lastFailureAt: DateTime
+    "Why that request failed."
+    lastFailure: String
   }
   "Requests and tokens."
   interface Counts {
@@ -65,15 +75,20 @@ const ROUTER_SDL = parse(`
   type DayUsage implements Counts { day: String!, requests: Float!, inputTokens: Float!, outputTokens: Float! }
   "One model's counts."
   type ModelUsage implements Counts {
+    "The id of the provider that served it."
+    providerId: UUID!
+    "The name of the provider that served it."
     provider: String!
     upstreamId: String!
     requests: Float!
     inputTokens: Float!
     outputTokens: Float!
   }
-  "A provider's or a workspace's counts: all-time totals, by model, and by recent day, newest first."
+  "A provider's, a workspace's or a pool's counts: all-time totals, by model, and by recent day, newest first."
   type UsageSummary implements Counts {
-    "The provider's name or the workspace's slug."
+    "The provider's, workspace's or pool's id, which a rename keeps."
+    id: UUID!
+    "The provider's name, the workspace's slug or the pool's name."
     name: String!
     requests: Float!
     inputTokens: Float!
@@ -81,10 +96,11 @@ const ROUTER_SDL = parse(`
     models: [ModelUsage!]!
     days: [DayUsage!]!
   }
-  "Every provider that has been called, and every workspace that has been called through."
+  "Every provider that has been called, every workspace that has been called through, and every pool that has been asked for. A deleted workspace's or pool's counts stay under their provider only."
   type UsageReport {
     providers: [UsageSummary!]!
     workspaces: [UsageSummary!]!
+    pools: [UsageSummary!]!
   }
   "One provider's place in a workspace."
   input MemberInput {
@@ -270,22 +286,36 @@ export function applyRouterFields(schema: GraphQLSchema): GraphQLSchema {
       where: { id },
       with: { targets: { orderBy: { position: 'asc', id: 'asc' }, with: { provider: true } } },
     });
-    return found(pool, 'Pool').targets.map(({ provider, model }) => ({
-      provider: provider.name,
-      model,
-      inFlight: balancer.inFlightTo(provider.id, model),
-      available: provider.enabled,
-    }));
+    return found(pool, 'Pool').targets.map(({ provider, model }) => {
+      const health = balancer.healthOf(provider.id, model);
+      return {
+        provider: provider.name,
+        model,
+        inFlight: balancer.inFlightTo(provider.id, model),
+        available: provider.enabled,
+        unavailableReason: provider.enabled ? null : `Provider "${provider.name}" is disabled`,
+        lastCheckedAt: health?.lastCheckedAt ?? null,
+        lastOk: health?.lastOk ?? null,
+        lastFailureAt: health?.lastFailureAt ?? null,
+        lastFailure: health?.lastFailure ?? null,
+      };
+    });
   };
   field(query, 'usageReport').resolve = async (_root, _args, { db }: Context) => {
     const report = await readUsage(db);
     return {
-      providers: report.providers.map(({ provider, models, ...rest }) => ({
+      providers: report.providers.map(({ providerId, provider, models, ...rest }) => ({
+        id: providerId,
         name: provider,
-        models: models.map((model) => ({ provider, ...model })),
+        models: models.map((model) => ({ providerId, provider, ...model })),
         ...rest,
       })),
-      workspaces: report.workspaces.map(({ workspace, ...rest }) => ({ name: workspace, ...rest })),
+      workspaces: report.workspaces.map(({ workspaceId, workspace, ...rest }) => ({
+        id: workspaceId,
+        name: workspace,
+        ...rest,
+      })),
+      pools: report.pools.map(({ poolId, pool, ...rest }) => ({ id: poolId, name: pool, ...rest })),
     };
   };
 
